@@ -1,9 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { connect } from "virtax";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { Feed, Viewer } from "./feed.ts";
 import { LocalMachines } from "./local.ts";
+import type { Machines } from "./machines.ts";
 import { Full, Stage } from "./stage.ts";
+import { VirtaxMachines } from "./virtax.ts";
 import { isInput } from "./wire.ts";
 
 const root = new URL("..", import.meta.url);
@@ -19,14 +22,31 @@ const number = (name: string, otherwise: number) => {
   return value;
 };
 
-const machines = new LocalMachines({
-  screen: process.env.SCREEN ?? new URL("../screen/target/release/parallax-screen", root).pathname,
-  program: (process.env.PROGRAM ?? "/usr/games/chocolate-doom -iwad /usr/share/games/doom/freedoom1.wad -window -geometry 640x480 -nograbmouse").split(" "),
-  size: process.env.SIZE ?? "640x480",
-});
-const stage = await Stage.open(machines, {
+const lasts = number("COPY_SECONDS", 600) * 1000;
+
+/** On virtax when `VIRTAX_API` names one, and otherwise on this computer, where nothing can be copied. */
+async function platform(): Promise<Machines> {
+  if (process.env.VIRTAX_API) {
+    const image = process.env.IMAGE;
+    if (!image) throw new Error("IMAGE does not say which image the stream's machine is made of");
+    return new VirtaxMachines(await connect(), {
+      image,
+      name: process.env.NAME ?? "parallax",
+      cpus: number("CPUS", 1),
+      memory: number("MEMORY_MIB", 512) * 1024 * 1024,
+      lasts,
+    });
+  }
+  return new LocalMachines({
+    screen: process.env.SCREEN ?? new URL("../screen/target/release/parallax-screen", root).pathname,
+    program: (process.env.PROGRAM ?? "/usr/games/chocolate-doom -iwad /usr/share/games/doom/freedoom1.wad -window -geometry 640x480 -nograbmouse").split(" "),
+    size: process.env.SIZE ?? "640x480",
+  });
+}
+
+const stage = await Stage.open(await platform(), {
   most: number("MOST_COPIES", 30),
-  lasts: number("COPY_SECONDS", 600) * 1000,
+  lasts,
   idle: number("IDLE_SECONDS", 20) * 1000,
 });
 
