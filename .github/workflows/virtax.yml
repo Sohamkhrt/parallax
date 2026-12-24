@@ -1,0 +1,63 @@
+# Installs virtax on the runner itself, which has KVM, and jumps in for real.
+name: virtax
+on:
+  workflow_dispatch:
+    inputs:
+      jumps:
+        default: "70"
+      copies:
+        default: "4"
+permissions:
+  contents: read
+  packages: write
+jobs:
+  jump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What this computer is
+        run: |
+          uname -r; nproc; free -h; df -h /; ls -l /dev/kvm; ip -br addr
+          grep MAPPING_DIRTY_HELPERS "/boot/config-$(uname -r)"
+      - name: Build the machine's image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr A-Z a-z)/doom:$GITHUB_SHA
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -f machine/Dockerfile -t "$image" .
+          docker push "$image"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Install virtax
+        run: |
+          cluster/up > "$RUNNER_TEMP/api"
+          . "$RUNNER_TEMP/api"
+          echo "::add-mask::$VIRTAX_API_KEY"
+          printf 'VIRTAX_API=%s\nVIRTAX_API_KEY=%s\n' "$VIRTAX_API" "$VIRTAX_API_KEY" >> "$GITHUB_ENV"
+      - name: Jump in
+        working-directory: stage
+        env:
+          IMAGE_USER: ${{ github.actor }}
+          IMAGE_PASSWORD: ${{ github.token }}
+          OUT: ${{ runner.temp }}/out
+          JUMPS: ${{ inputs.jumps }}
+          COPIES: ${{ inputs.copies }}
+        run: |
+          npm ci
+          node try/jump.ts "$JUMPS" "$COPIES"
+      - name: What virtax said
+        if: failure()
+        run: |
+          systemctl list-units 'virtax*' --all --no-pager
+          sudo journalctl -u 'virtax*' --no-pager -n 300
+          sudo dmesg | tail -60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore

@@ -10,6 +10,8 @@ const SCREEN_PORT = 7000;
 export type Options = {
   /** The image of the machine that everyone watches; see `machine/`. */
   image: string;
+  /** Signs in to the image's registry, when it asks for that. */
+  credentials?: { username: string; password: string } | undefined;
   /** What is made carries this as the label `parallax`, and what carries it is removed at the start: one per stage. */
   name: string;
   cpus: number;
@@ -42,8 +44,8 @@ export class VirtaxMachines implements Machines {
 
   async stream(): Promise<MachineId> {
     await this.#sweep();
-    const { image, cpus, memory } = this.#options;
-    const from = await this.#client.image.oci(image, this.#described("disk"));
+    const { image, credentials, cpus, memory } = this.#options;
+    const from = await this.#client.image.oci(image, { ...this.#described("disk"), ...(credentials && { credentials }) });
     const made = await this.#client.machine.create({ ...this.#described("stream"), from, cpus, memory });
     this.#source = (await this.#client.machine.until(made, "running")) as OciMachine;
     return made.id;

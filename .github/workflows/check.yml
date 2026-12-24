@@ -1,0 +1,23 @@
+name: check
+on: push
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
+        working-directory: screen
+  stage:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: stage
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run check && npm test && npm run build

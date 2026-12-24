@@ -31,6 +31,7 @@ async function platform(): Promise<Machines> {
     if (!image) throw new Error("IMAGE does not say which image the stream's machine is made of");
     return new VirtaxMachines(await connect(), {
       image,
+      credentials: process.env.IMAGE_USER ? { username: process.env.IMAGE_USER, password: process.env.IMAGE_PASSWORD ?? "" } : undefined,
       name: process.env.NAME ?? "parallax",
       cpus: number("CPUS", 1),
       memory: number("MEMORY_MIB", 512) * 1024 * 1024,

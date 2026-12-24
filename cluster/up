@@ -1,0 +1,72 @@
+#!/bin/bash
+# Installs virtax on this computer, as a cluster of one, and prints what a caller of it needs to know:
+#   eval "$(cluster/up)"
+# For a computer made for it, such as a runner of GitHub's: it installs a kernel module and services. With DRY=1 it
+# only checks the cluster file.
+set -euo pipefail
+version=0.1.19
+release=https://storage.googleapis.com/virtax-releases
+state=${CLUSTER_DIR:-$HOME/.parallax-cluster}
+umask 077
+mkdir -p "$state"
+cd "$state"
+
+{
+  curl -fsSO "$release/releases/$version/virtax-install-linux-x86_64"
+  curl -fsSO "$release/releases/$version/SHA256SUMS"
+  grep ' virtax-install-linux-x86_64$' SHA256SUMS | sha256sum -c -
+  chmod +x virtax-install-linux-x86_64
+
+  card=$(ip -4 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
+  address=$(ip -4 -o addr show dev "$card" scope global | awk '{split($4, at, "/"); print at[1]; exit}')
+  cat > cluster.toml <<EOF
+[release]
+url = "$release"
+version = "$version"
+
+[cluster]
+ssh = "$(id -un)@$address"
+at = "$address"
+name_servers = ["1.1.1.1", "8.8.8.8"]
+
+[[cluster.ranges]]
+name = "ports"
+use = "ports"
+blocks = ["$address/32"]
+only = [{ from = 30000, to = 32767 }]
+
+[cluster.worker]
+outside = "$card"
+
+[[control]]
+name = "ctl-0"
+
+[[worker]]
+name = "worker-0"
+[worker.storage.pools.local]
+file = "/var/lib/virtax/pool.img"
+size = "${POOL_SIZE:-64GiB}"
+
+[[ingress]]
+name = "ingress-0"
+addresses = ["$address"]
+EOF
+
+  if [ -n "${DRY:-}" ]; then
+    ./virtax-install-linux-x86_64 up cluster.toml --dry-run
+    exit
+  fi
+
+  # The installer comes in over ssh, also to the computer it runs on.
+  mkdir -p ~/.ssh
+  [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+  grep -qxFf ~/.ssh/id_ed25519.pub ~/.ssh/authorized_keys 2>/dev/null || cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+  ssh-keyscan -H "$address" 2>/dev/null >> ~/.ssh/known_hosts
+  ssh -o BatchMode=yes "$address" sudo -n true
+
+  ./virtax-install-linux-x86_64 up cluster.toml
+} >&2
+
+key=$(find .virtax-state -type f -name api-key | head -1)
+echo "export VIRTAX_API=$address"
+echo "export VIRTAX_API_KEY=$(cat "$key")"
