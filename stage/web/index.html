@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallax</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/main.js"></script>
+<header>
+  <h1 data-name="Parallax">Parallax</h1>
+  <p id="count" role="status"></p>
+</header>
+<main>
+  <div class="stage">
+    <canvas id="mine" width="640" height="480" aria-label="Your copy"></canvas>
+    <figure>
+      <canvas id="live" width="640" height="480" aria-label="The live stream"></canvas>
+      <figcaption>The stream goes on</figcaption>
+    </figure>
+  </div>
+  <div class="bar">
+    <p id="note" role="status">Everyone sees this one. Jump in and the next second is yours.</p>
+    <p id="clock"></p>
+    <button id="jump" disabled>Jump in</button>
+    <button id="back">Back to the stream</button>
+  </div>
+  <p class="keys">Arrows move, Ctrl fires, Space opens doors, Shift runs.</p>
+</main>
+</html>

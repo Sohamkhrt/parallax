@@ -1,0 +1,121 @@
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { WebSocketServer, type WebSocket } from "ws";
+import type { Feed, Viewer } from "./feed.ts";
+import { LocalMachines } from "./local.ts";
+import { Full, Stage } from "./stage.ts";
+import { isInput } from "./wire.ts";
+
+const root = new URL("..", import.meta.url);
+const FILES: Record<string, [string, string]> = {
+  "/": ["web/index.html", "text/html; charset=utf-8"],
+  "/style.css": ["web/style.css", "text/css; charset=utf-8"],
+  "/main.js": ["dist/main.js", "text/javascript; charset=utf-8"],
+};
+
+const number = (name: string, otherwise: number) => {
+  const value = Number(process.env[name] ?? otherwise);
+  if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} is not a number above zero`);
+  return value;
+};
+
+const machines = new LocalMachines({
+  screen: process.env.SCREEN ?? new URL("../screen/target/release/parallax-screen", root).pathname,
+  program: (process.env.PROGRAM ?? "/usr/games/chocolate-doom -iwad /usr/share/games/doom/freedoom1.wad -window -geometry 640x480 -nograbmouse").split(" "),
+  size: process.env.SIZE ?? "640x480",
+});
+const stage = await Stage.open(machines, {
+  most: number("MOST_COPIES", 30),
+  lasts: number("COPY_SECONDS", 600) * 1000,
+  idle: number("IDLE_SECONDS", 20) * 1000,
+});
+
+const server = createServer((request, response) => {
+  answer(request, response).catch((error: unknown) => {
+    console.error(error);
+    if (!response.headersSent) response.writeHead(500);
+    response.end();
+  });
+});
+
+async function answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const { pathname } = new URL(request.url ?? "/", "http://stage");
+  if (request.method === "POST" && pathname === "/jump") {
+    try {
+      const from = performance.now();
+      const { key, until } = await stage.jump();
+      return json(response, 201, { key, left: until - Date.now(), took: Math.round(performance.now() - from) });
+    } catch (error) {
+      if (error instanceof Full) return json(response, 503, { error: "full" });
+      throw error;
+    }
+  }
+  const file = request.method === "GET" ? FILES[pathname] : undefined;
+  if (!file) return void response.writeHead(404).end();
+  response.writeHead(200, { "content-type": file[1], "cache-control": "no-cache" });
+  response.end(await readFile(new URL(file[0], root)));
+}
+
+function json(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  response.end(JSON.stringify(body));
+}
+
+/** Video does not get smaller by compressing it again, and a player's messages are a few bytes. */
+const sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 64 });
+
+server.on("upgrade", (request, socket, head) => {
+  const { pathname } = new URL(request.url ?? "/", "http://stage");
+  const key = /^\/play\/([0-9a-f]{32})$/.exec(pathname)?.[1];
+  const take = key === undefined ? undefined : stage.play(key);
+  if (pathname !== "/live" && !take) return void socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+  sockets.handleUpgrade(request, socket, head, (browser) => {
+    const stop = (take?.feed ?? stage.live).watch(viewer(browser));
+    browser.on("error", () => {});
+    browser.on("close", () => {
+      stop();
+      if (take) {
+        take.feed.input(LET_GO);
+        stage.left(take.key);
+      }
+    });
+    if (take) onInput(browser, take.feed);
+  });
+});
+
+const LET_GO = Buffer.from([20]);
+
+function onInput(browser: WebSocket, feed: Feed): void {
+  browser.on("message", (message: Buffer, binary) => {
+    if (binary && isInput(message)) feed.input(message);
+  });
+}
+
+function viewer(browser: WebSocket): Viewer {
+  return {
+    hello: (screen) => browser.send(JSON.stringify(screen)),
+    frame: (bytes) => browser.send(bytes),
+    get waiting() {
+      return browser.bufferedAmount;
+    },
+    over: () => browser.close(4000, "over"),
+  };
+}
+
+/** Tells every page how many watch and play. */
+const counting = setInterval(() => {
+  const count = JSON.stringify({ watching: stage.live.viewers, playing: stage.playing, most: stage.most });
+  for (const browser of sockets.clients) if (browser.readyState === browser.OPEN) browser.send(count);
+}, 1000);
+
+const listen = number("PORT", 8080);
+server.listen(listen, () => console.log(`http://localhost:${listen}`));
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    clearInterval(counting);
+    server.close();
+    for (const browser of sockets.clients) browser.terminate();
+    void stage.close().then(() => process.exit(0));
+  });
+}

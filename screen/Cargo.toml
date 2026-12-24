@@ -1,0 +1,18 @@
+[package]
+name = "parallax-screen"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+libc = "0.2.192"
+openh264 = "0.9.10"
+serde_json = "1.0.157"
+x11rb = { version = "0.14.0", features = ["shm", "xtest"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 3

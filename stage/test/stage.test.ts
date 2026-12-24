@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { Duplex } from "node:stream";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Machines } from "../src/machines.ts";
+import { Full, Stage } from "../src/stage.ts";
+
+function fake() {
+  let next = 0;
+  const there = new Set<string>();
+  const start = async () => {
+    const id = String(next++);
+    await sleep(5);
+    there.add(id);
+    return id;
+  };
+  const machines: Machines = {
+    stream: start,
+    copy: start,
+    connect: async () => new Duplex({ read() {}, write: (_chunk, _encoding, done) => done() }),
+    remove: async (id) => void there.delete(id),
+    close: async () => there.clear(),
+  };
+  return { machines, there };
+}
+
+const viewer = { hello() {}, frame() {}, over() {}, waiting: 0 };
+
+test("copies being made count against the most there may be", async () => {
+  const { machines, there } = fake();
+  const stage = await Stage.open(machines, { most: 2, lasts: 1000, idle: 1000 });
+  const jumps = await Promise.allSettled([stage.jump(), stage.jump(), stage.jump()]);
+  assert.deepEqual(jumps.map((jump) => jump.status), ["fulfilled", "fulfilled", "rejected"]);
+  assert.ok((jumps[2] as PromiseRejectedResult).reason instanceof Full);
+  assert.equal(there.size, 3);
+  await stage.close();
+  assert.equal(there.size, 0);
+});
+
+test("a copy ends when its time is up, also while it is played", async () => {
+  const { machines, there } = fake();
+  const stage = await Stage.open(machines, { most: 2, lasts: 60, idle: 1000 });
+  const { key } = await stage.jump();
+  stage.play(key)!.feed.watch(viewer);
+  await sleep(90);
+  assert.equal(stage.play(key), undefined);
+  assert.equal(there.size, 1);
+  await stage.close();
+});
+
+test("a copy that nobody plays is removed, and one that is played stays", async () => {
+  const { machines } = fake();
+  const stage = await Stage.open(machines, { most: 3, lasts: 1000, idle: 40 });
+  const [never, stays, leaves] = [await stage.jump(), await stage.jump(), await stage.jump()];
+  stage.play(stays.key)!.feed.watch(viewer);
+  const stop = stage.play(leaves.key)!.feed.watch(viewer);
+  stop();
+  stage.left(leaves.key);
+  await sleep(80);
+  assert.deepEqual([never, stays, leaves].map(({ key }) => stage.play(key) !== undefined), [false, true, false]);
+  await stage.close();
+});
