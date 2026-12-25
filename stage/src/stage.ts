@@ -4,9 +4,6 @@ import { Feed } from "./feed.ts";
 import type { MachineId, Machines } from "./machines.ts";
 import { key as pressed } from "./wire.ts";
 
-/** How long the handover's key is held, in milliseconds. */
-const HELD = 200;
-
 export class Full extends Error {}
 
 /**
@@ -80,17 +77,17 @@ export class Stage {
     }
   }
 
-  /** Connects to a copy, and the first time presses the key that hands the program over. */
+  /**
+   * Connects to a copy, and the first time presses the key that hands the program over. It is never let go: a program
+   * that has just been copied can stand still for longer than any press lasts, and then does not see it.
+   */
   #handedOver(machine: MachineId): () => Promise<Duplex> {
     let keysym = this.#limits.handover;
     return async () => {
       const screen = await this.#machines.connect(machine);
       if (keysym) {
-        const up = pressed(keysym, false);
         screen.write(pressed(keysym, true));
         keysym = undefined;
-        // A program that looks at the keys once a frame misses one that is let go at once.
-        setTimeout(() => screen.writable && screen.write(up), HELD);
       }
       return screen;
     };

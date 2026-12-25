@@ -87,10 +87,10 @@ test("a copy is handed to its player once, also when its connection is made agai
   };
   const stage = await Stage.open(machines, { most: 1, lasts: 2000, idle: 2000, handover: 0x6a });
   await stage.jump();
-  await sleep(250);
+  await sleep(20);
   made[1]!.destroy();
   await sleep(300);
   assert.equal(made.length, 3);
-  assert.deepEqual(wrote, [["1", "0000000610010000006a"], ["1", "0000000610000000006a"]]);
+  assert.deepEqual(wrote, [["1", "0000000610010000006a"]]);
   await stage.close();
 });
