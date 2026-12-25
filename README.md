@@ -2,6 +2,8 @@
 
 A livestream where any viewer can grab the controller. One click gives them their own copy of the running computer, from that moment, while the stream goes on. Built for the virtax holiday hackathon; everything here was written during it.
 
+[Watch the 2-minute demo](docs/demo.mp4)
+
 What a player gets is the machine itself, not a video or a saved game: the same processes, the same memory, at the second they clicked. Doom does not know that it was copied. Their copy cannot reach a network, and it is removed when they leave or after ten minutes.
 
 ## What it does on virtax
