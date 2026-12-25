@@ -1,0 +1,19 @@
+# Does virtax's host module build for Kali's current kernel? Run on a push to this branch only.
+name: kernel-check
+on:
+  push:
+    branches: [kernel-check]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: kalilinux/kali-rolling
+    steps:
+      - run: |
+          apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl dkms linux-headers-amd64
+          ls /usr/src; dpkg -l linux-headers-amd64 gcc | tail -2
+          curl -fsSO https://storage.googleapis.com/virtax-releases/releases/0.1.19/virtax-host-dkms_0.1.19_all.deb
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./virtax-host-dkms_0.1.19_all.deb || true
+          dkms status
+          find /var/lib/dkms -name make.log | xargs -r tail -60
+          find /var/lib/dkms /lib/modules -name 'virtax*.ko*'
