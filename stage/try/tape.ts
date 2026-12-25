@@ -8,6 +8,7 @@
  * the others are the copies in turn. Channel 255 has what happened: a click, and the copy that came of it.
  */
 import { createWriteStream } from "node:fs";
+import { cpus } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import WebSocket from "ws";
 
@@ -97,4 +98,5 @@ for (let n = 1; n <= count; n++) {
 await Promise.all(playing);
 for (const socket of sockets) socket.terminate();
 await new Promise((resolve) => tape.end(resolve));
+console.log(`on ${cpus().length} of ${cpus()[0]?.model}`);
 console.log(`${Math.round((performance.now() - from) / 1000)} s on tape, ${Math.round(tape.bytesWritten / 1e6)} MB`);
