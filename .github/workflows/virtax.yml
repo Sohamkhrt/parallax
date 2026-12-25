@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       try:
-        description: jump times the machines alone, play runs the whole site in a browser
+        description: jump times the machines alone, play runs the whole site in a browser, tape records it
         type: choice
-        options: [jump, play]
+        options: [jump, play, tape]
       jumps:
         default: "70"
       copies:
@@ -69,6 +69,13 @@ jobs:
             npm run build
             npm install --no-save playwright-core
             node try/play.ts "$COPIES"
+          elif [ "${{ inputs.try }}" = tape ]; then
+            npm run build
+            mkdir -p "$OUT"
+            node src/server.ts & stage=$!
+            until curl -sf localhost:8080 >/dev/null; do kill -0 "$stage"; sleep 0.5; done
+            timeout "$DEADLINE_SECONDS" node try/tape.ts "$OUT/tape" "$COPIES"
+            kill "$stage"; wait "$stage"
           else
             node try/jump.ts "$JUMPS" "$COPIES"
           fi
@@ -81,7 +88,7 @@ jobs:
           free -h; df -h /
       - name: Keep the pictures
         # On the branch "pictures", which holds only those of the last run.
-        if: always() && inputs.jumps != '0'
+        if: always() && (inputs.try != 'jump' || inputs.jumps != '0')
         run: |
           cd "$RUNNER_TEMP/out"
           git init -q -b pictures
