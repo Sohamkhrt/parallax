@@ -75,6 +75,36 @@ async function play(socket: WebSocket, steps: Step[], until: number): Promise<vo
   }
 }
 
+/** What each player types into their copy of the terminal. The first one takes everything away from it. */
+const TYPED = [
+  "\x03clear\necho this copy is mine > /mine; cat /mine\nrm -rf /usr/bin /etc /home\nls /\n",
+  "\x03clear\nwhile true; do echo -n '/\\'; sleep 0.01; done\n",
+  "\x03clear\nfor i in 5 4 3 2 1; do echo $i; sleep 1; done; echo lift-off\nps aux | wc -l\n",
+  "\x03clear\npython3 -c 'print(2 ** 4000)'\nuptime\n",
+];
+/** The keys that a letter takes on an American keyboard. */
+const SHIFTED: Record<string, string> = { ">": ".", "*": "8", "(": "9", ")": "0", "$": "4", "|": "\\", '"': "'", "_": "-", ":": ";" };
+
+async function type(socket: WebSocket, text: string): Promise<void> {
+  const [ENTER, SHIFT] = [0xff0d, 0xffe1];
+  const key = (keysym: number, down: boolean) => {
+    const message = Buffer.from([16, down ? 1 : 0, 0, 0, 0, 0]);
+    message.writeUInt32BE(keysym, 2);
+    socket.send(message);
+  };
+  await sleep(1500);
+  for (const letter of text) {
+    const holds = letter === "\x03" ? CONTROL : letter in SHIFTED ? SHIFT : undefined;
+    const keysym = letter === "\n" ? ENTER : letter === "\x03" ? 0x63 : (SHIFTED[letter] ?? letter).charCodeAt(0);
+    if (holds) key(holds, true);
+    key(keysym, true);
+    await sleep(35);
+    key(keysym, false);
+    if (holds) key(holds, false);
+    await sleep(letter === "\n" ? 900 : 35);
+  }
+}
+
 const live = await watch("/live", 0);
 await sleep(5000);
 const until = performance.now() + 14_000 + count * 5000;
@@ -88,14 +118,16 @@ for (let n = 1; n <= count; n++) {
   const socket = await watch(`/play/${key}`, n);
   sockets.push(socket);
   const picture = Math.round(performance.now() - click);
-  playing.push(play(socket, PLAYS[(n - 1) % PLAYS.length]!, until));
+  playing.push(process.env.PROGRAM === "terminal" ? type(socket, TYPED[(n - 1) % TYPED.length]!) : play(socket, PLAYS[(n - 1) % PLAYS.length]!, until));
   // The first one is played alone for a while.
-  await sleep(n === 1 ? 9000 : 2500);
+  await sleep(n === 1 ? 11_000 : 2500);
+  // The terminal rests between two lines, so there this says nothing.
   // A capture holds the machine still, and everyone who watches the stream sees that.
   const gaps = came.slice(1).map((at, frame) => (at > click && came[frame]! < click + 1500 ? at - came[frame]! : 0));
   console.log(`jump ${n}: ${picture} ms to its picture, and the stream stood still for ${Math.round(Math.max(...gaps))} ms`);
 }
 await Promise.all(playing);
+await sleep(Math.max(0, until - performance.now()));
 for (const socket of sockets) socket.terminate();
 await new Promise((resolve) => tape.end(resolve));
 console.log(`on ${cpus().length} of ${cpus()[0]?.model}`);
