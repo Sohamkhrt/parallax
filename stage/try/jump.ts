@@ -65,6 +65,17 @@ async function watch(machine: string, milliseconds: number, file?: string) {
 
 const percentile = (values: number[], at: number) => Math.round([...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * at))]!);
 
+/** Ends the whole try when it hangs, with what the cluster says of everything in it. */
+const deadline = setTimeout(async () => {
+  console.error("no end after the time it was given; the cluster has:");
+  const soon = AbortSignal.timeout(10_000);
+  soon.onabort = () => process.exit(2);
+  for (const list of [client.disk.list(), client.machine.list(), client.point.list()]) {
+    for (const thing of await list) console.error(JSON.stringify(thing));
+  }
+  process.exit(2);
+}, Number(process.env.DEADLINE_SECONDS ?? 600) * 1000);
+
 try {
   let from = performance.now();
   const source = await machines.stream();
@@ -117,6 +128,7 @@ try {
   console.error(error);
   failures.push(String(error));
 } finally {
+  clearTimeout(deadline);
   await machines.close().catch((error: unknown) => failures.push(`not all was removed: ${error}`));
   await client.close();
 }

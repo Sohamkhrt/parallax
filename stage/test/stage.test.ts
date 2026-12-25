@@ -60,3 +60,18 @@ test("a copy that nobody plays is removed, and one that is played stays", async 
   assert.deepEqual([never, stays, leaves].map(({ key }) => stage.play(key) !== undefined), [false, true, false]);
   await stage.close();
 });
+
+test("a copy whose player left is removed, also while the wall shows it", async () => {
+  const { machines, there } = fake();
+  const stage = await Stage.open(machines, { most: 2, lasts: 1000, idle: 40 });
+  const { key, name } = await stage.jump();
+  assert.deepEqual(stage.names, [name]);
+  assert.notEqual(name, key);
+  stage.play(key);
+  stage.watch(name)!.watch(viewer);
+  stage.left(key);
+  await sleep(80);
+  assert.equal(stage.watch(name), undefined);
+  assert.equal(there.size, 1);
+  await stage.close();
+});

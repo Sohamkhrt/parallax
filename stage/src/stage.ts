@@ -4,10 +4,13 @@ import type { MachineId, Machines } from "./machines.ts";
 
 export class Full extends Error {}
 
-/** One player's copy. Its key is what lets a browser play it, and is told only to whoever jumped in. */
-export type Take = { key: string; feed: Feed; until: number };
+/**
+ * One player's copy. Its key is what lets a browser play it, and is told only to whoever jumped in. Its name is for
+ * everyone, and lets them watch it.
+ */
+export type Take = { key: string; name: string; feed: Feed; until: number };
 
-type Held = Take & { machine: MachineId; timer: NodeJS.Timeout; idle: NodeJS.Timeout | undefined };
+type Held = Take & { machine: MachineId; players: number; timer: NodeJS.Timeout; idle: NodeJS.Timeout | undefined };
 
 export type Limits = {
   /** Copies at once, those still being made counted. */
@@ -54,33 +57,51 @@ export class Stage {
       const key = randomBytes(16).toString("hex");
       const held: Held = {
         key,
+        name: randomBytes(4).toString("hex"),
         machine,
+        players: 0,
         feed: new Feed(() => this.#machines.connect(machine)),
         until: Date.now() + this.#limits.lasts,
         timer: setTimeout(() => void this.end(key), this.#limits.lasts),
         idle: undefined,
       };
       this.#takes.set(key, held);
-      this.left(key);
+      this.#abandoned(held);
       return held;
     } finally {
       this.#making--;
     }
   }
 
-  /** The copy of this key, now that its player is here. */
+  /** The copy of this key, now that its player is here. Every call is matched by one of `left`. */
   play(key: string): Take | undefined {
     const held = this.#takes.get(key);
-    clearTimeout(held?.idle);
+    if (!held) return undefined;
+    held.players++;
+    clearTimeout(held.idle);
     return held;
   }
 
-  /** Says that a player left. A copy that nobody comes back to is removed. */
+  /** Says that a player left. A copy that nobody comes back to is removed, also when others still watch it. */
   left(key: string): void {
     const held = this.#takes.get(key);
-    if (!held || held.feed.viewers > 0) return;
+    if (held && --held.players === 0) this.#abandoned(held);
+  }
+
+  /** The names of all copies, the oldest first. */
+  get names(): string[] {
+    return [...this.#takes.values()].map(({ name }) => name);
+  }
+
+  /** The picture of the copy of this name, for whoever only watches. */
+  watch(name: string): Feed | undefined {
+    for (const held of this.#takes.values()) if (held.name === name) return held.feed;
+    return undefined;
+  }
+
+  #abandoned(held: Held): void {
     clearTimeout(held.idle);
-    held.idle = setTimeout(() => void this.end(key), this.#limits.idle);
+    held.idle = setTimeout(() => void this.end(held.key), this.#limits.idle);
   }
 
   async end(key: string): Promise<void> {

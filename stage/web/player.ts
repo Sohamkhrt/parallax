@@ -1,7 +1,7 @@
 import { keysym } from "./keys.ts";
 
 type Screen = { width: number; height: number; fps: number };
-export type Count = { watching: number; playing: number; most: number };
+export type Count = { watching: number; playing: number; most: number; copies: string[] };
 
 /** Shows one machine's screen on a canvas, and sends what the player does when the machine is theirs. */
 export class Player {
@@ -45,7 +45,7 @@ export class Player {
       if (this.#closed) return;
       this.#drop();
       // A copy that is over is refused when asked for again; the stream itself only ever goes away for a moment.
-      if (code === 4000 || (!wasClean && this.#url.includes("/play/"))) this.#on.over?.();
+      if (code === 4000 || (!wasClean && !this.#url.endsWith("/live"))) this.#on.over?.();
       else setTimeout(() => this.#closed || this.#open(), 500);
     };
   }

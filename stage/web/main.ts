@@ -38,7 +38,7 @@ jump.onclick = async () => {
     first: () => {
       page.dataset.took = String(Math.round(performance.now() - from));
       page.dataset.at = "copy";
-      note.textContent = "This one is yours. Nobody else can see it.";
+      note.textContent = "This one is yours. Nobody else can touch it.";
       back.focus();
       back.blur();
     },

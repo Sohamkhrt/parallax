@@ -7,13 +7,15 @@ on:
         default: "70"
       copies:
         default: "4"
+      deadline:
+        default: "180"
 permissions:
   contents: read
   packages: write
 jobs:
   jump:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,6 +48,7 @@ jobs:
           OUT: ${{ runner.temp }}/out
           JUMPS: ${{ inputs.jumps }}
           COPIES: ${{ inputs.copies }}
+          DEADLINE_SECONDS: ${{ inputs.deadline }}
         run: |
           npm ci
           node try/jump.ts "$JUMPS" "$COPIES"
@@ -53,8 +56,9 @@ jobs:
         if: failure()
         run: |
           systemctl list-units 'virtax*' --all --no-pager
-          sudo journalctl -u 'virtax*' --no-pager -n 300
-          sudo dmesg | tail -60
+          sudo journalctl -u 'virtax*' --no-pager -n 400
+          sudo dmesg | tail -40
+          free -h; df -h /
       - uses: actions/upload-artifact@v4
         if: always()
         with:

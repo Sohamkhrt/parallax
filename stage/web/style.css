@@ -19,7 +19,8 @@ h1::before, h1::after { content: attr(data-name); position: absolute; inset: 0; 
 h1::before { color: var(--red); translate: calc(-1 * var(--shift)) 0; }
 h1::after { color: var(--cyan); translate: var(--shift) 0; }
 #count, .keys, #clock { color: var(--quiet); font-variant-numeric: tabular-nums; }
-#count { font-size: 15px; }
+#count, header a { font-size: 15px; }
+header a { color: var(--ink); margin-right: 16px; }
 main { width: min(100% - 32px, 1120px, (100dvh - 230px) * var(--aspect)); min-width: min(100% - 32px, 320px); margin: 0 auto; padding-bottom: 28px; }
 .stage { position: relative; aspect-ratio: var(--aspect); isolation: isolate; }
 canvas { display: block; width: 100%; height: 100%; background: #000; image-rendering: pixelated; }
@@ -41,6 +42,12 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 8px; }
 #back, #clock, .keys, [data-at=copy] #jump { display: none; }
 [data-at=copy] :is(#back, #clock, .keys) { display: block; }
 .keys { margin-top: 10px; font-size: 15px; }
+/* Every copy at once, the stream among them and larger. */
+.wall { width: auto; min-width: 0; padding: 8px 28px 28px; display: grid; gap: 14px; grid-template-columns: repeat(var(--columns, 4), 1fr); align-content: start; }
+.wall > div { position: relative; aspect-ratio: var(--aspect); animation: split .5s cubic-bezier(.2, .8, .2, 1); }
+.wall > div:first-child { grid-area: span 2 / span 2; box-shadow: calc(-1 * var(--shift)) 0 0 var(--red), var(--shift) 0 0 var(--cyan); }
+.wall p { position: absolute; left: 0; bottom: 0; padding: 2px 10px; background: var(--ground); font-size: 15px; }
+@keyframes split { from { opacity: 0; translate: -24px 0; } }
 @media (max-width: 620px) {
   header { padding: 16px 16px 10px; }
   figcaption { display: none; }
@@ -48,4 +55,4 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 8px; }
   #note { flex-basis: 100%; }
   button { flex: 1; }
 }
-@media (prefers-reduced-motion: reduce) { figure, #jump { transition: none; } }
+@media (prefers-reduced-motion: reduce) { figure, #jump { transition: none; } .wall > div { animation: none; } }

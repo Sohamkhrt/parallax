@@ -12,6 +12,8 @@ import { isInput } from "./wire.ts";
 const root = new URL("..", import.meta.url);
 const FILES: Record<string, [string, string]> = {
   "/": ["web/index.html", "text/html; charset=utf-8"],
+  "/wall": ["web/wall.html", "text/html; charset=utf-8"],
+  "/wall.js": ["dist/wall.js", "text/javascript; charset=utf-8"],
   "/style.css": ["web/style.css", "text/css; charset=utf-8"],
   "/main.js": ["dist/main.js", "text/javascript; charset=utf-8"],
 };
@@ -87,11 +89,12 @@ const sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false, 
 
 server.on("upgrade", (request, socket, head) => {
   const { pathname } = new URL(request.url ?? "/", "http://stage");
-  const key = /^\/play\/([0-9a-f]{32})$/.exec(pathname)?.[1];
-  const take = key === undefined ? undefined : stage.play(key);
-  if (pathname !== "/live" && !take) return void socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+  const [, way, which] = /^\/(play|watch)\/([0-9a-f]+)$/.exec(pathname) ?? [];
+  const take = way === "play" ? stage.play(which!) : undefined;
+  const feed = pathname === "/live" ? stage.live : way === "watch" ? stage.watch(which!) : take?.feed;
+  if (!feed) return void socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
   sockets.handleUpgrade(request, socket, head, (browser) => {
-    const stop = (take?.feed ?? stage.live).watch(viewer(browser));
+    const stop = feed.watch(viewer(browser));
     browser.on("error", () => {});
     browser.on("close", () => {
       stop();
@@ -125,7 +128,7 @@ function viewer(browser: WebSocket): Viewer {
 
 /** Tells every page how many watch and play. */
 const counting = setInterval(() => {
-  const count = JSON.stringify({ watching: stage.live.viewers, playing: stage.playing, most: stage.most });
+  const count = JSON.stringify({ watching: stage.live.viewers, playing: stage.playing, most: stage.most, copies: stage.names });
   for (const browser of sockets.clients) if (browser.readyState === browser.OPEN) browser.send(count);
 }, 1000);
 
