@@ -25,6 +25,7 @@ async function player(): Promise<void> {
   while (performance.now() < until) {
     const click = performance.now();
     const answer = await fetch(`${site}/jump`, { method: "POST" });
+    const answered = performance.now() - click;
     if (answer.ok) {
       const { key } = (await answer.json()) as { key: string };
       const socket = new WebSocket(`${site.replace("http", "ws")}/play/${key}`);
@@ -34,8 +35,10 @@ async function player(): Promise<void> {
         socket.on("error", () => resolve(false));
       });
       jumps++;
-      if (seen) took.push(performance.now() - click);
+      const all = performance.now() - click;
+      if (seen) took.push(all);
       else unseen++;
+      if (all > 5000) console.log(JSON.stringify({ slow: new Date().toISOString(), answered: Math.round(answered), all: Math.round(all) }));
       await sleep(5000 + Math.random() * 30_000);
       socket.terminate();
     } else refused++;
@@ -46,7 +49,7 @@ async function player(): Promise<void> {
 const line = (text: string, name: string) => Number(new RegExp(`${name}:\\s+(\\d+)`).exec(text)?.[1] ?? NaN) / 1024;
 async function look(): Promise<void> {
   const { bavail, bsize } = await statfs("/");
-  const [machines, points, disks] = await Promise.all([client.machine.list(), client.point.list(), client.disk.list()]);
+  const [machines, points, disks, pool] = await Promise.all([client.machine.list(), client.point.list(), client.disk.list(), client.cluster.pool()]);
   const sorted = took.sort((a, b) => a - b);
   took = [];
   console.log(JSON.stringify({
@@ -57,6 +60,7 @@ async function look(): Promise<void> {
     stageMiB: Math.round(line(await readFile(`/proc/${stage}/status`, "utf8"), "VmRSS")),
     freeMemoryMiB: Math.round(line(await readFile("/proc/meminfo", "utf8"), "MemAvailable")),
     freeDiskGiB: Math.round((bavail * bsize) / 2 ** 30),
+    poolMiB: Math.round(pool.volumes.reduce((sum, { used }) => sum + Number(used), 0) / 2 ** 20),
     machines: machines.length, points: points.length, disks: disks.length,
   }));
   frames = 0;
