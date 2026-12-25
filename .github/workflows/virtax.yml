@@ -25,6 +25,16 @@ jobs:
         run: |
           uname -r; nproc; free -h; df -h /; ls -l /dev/kvm; ip -br addr
           grep MAPPING_DIRTY_HELPERS "/boot/config-$(uname -r)"
+      - name: Make room
+        # virtax holds a machine's writes back while the host has less than 20 GiB free. These are toolchains that the
+        # runner comes with and nothing here uses.
+        run: |
+          for unused in /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /opt/microsoft /opt/google; do
+            sudo rm -rf "$unused" &
+          done
+          wait
+          df -h /
+          [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 28 ]
       - name: Build the machine's image
         env:
           TOKEN: ${{ github.token }}
