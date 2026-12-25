@@ -8,7 +8,7 @@ RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends dsda-doom fonts-dejavu-core freedoom libstdc++6 procps python3-minimal xterm xvfb \
+ && apt-get install -y --no-install-recommends dsda-doom fonts-dejavu-core freedoom libstdc++6 procps python3 xterm xvfb \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=screen /screen/target/release/parallax-screen /usr/local/bin/
 COPY machine/start machine/doom machine/terminal machine/typist /usr/local/bin/
