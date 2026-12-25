@@ -56,17 +56,15 @@ try {
       return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.reduce((sum, byte) => (sum * 31 + byte) | 0, 0);
     }, canvas);
 
-  /** How much of the upper half of a canvas is another colour a second later, in percent. */
-  const changes = (page: any, canvas: string): Promise<number> =>
-    page.evaluate(async (canvas: string) => {
+  /** How long dsda-doom's bar in the lower left corner is, in pixels. It grows for as long as a recording is played. */
+  const bar = (page: any, canvas: string): Promise<number> =>
+    page.evaluate((canvas: string) => {
       const c = document.getElementById(canvas) as HTMLCanvasElement;
-      const look = () => c.getContext("2d")!.getImageData(0, 0, c.width, c.height / 2).data;
-      const before = look();
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      const after = look();
-      let changed = 0;
-      for (let at = 0; at < after.length; at += 4) if (Math.abs(after[at]! - before[at]!) + Math.abs(after[at + 1]! - before[at + 1]!) + Math.abs(after[at + 2]! - before[at + 2]!) > 60) changed++;
-      return Math.round((changed / (after.length / 4)) * 100);
+      const row = c.getContext("2d")!.getImageData(0, c.height - 4, c.width, 1).data;
+      const like = (at: number) => [0, 1, 2].every((of) => Math.abs(row[at * 4 + of]! - row[of]!) < 60);
+      let long = 0;
+      while (long < c.width && like(long)) long++;
+      return long;
     }, canvas);
 
   const took: number[] = [];
@@ -88,8 +86,11 @@ try {
         await page.screenshot({ path: `${out}/${picture}.png` });
         await sleep(picture === "2-jumped" ? 1000 : 2000);
       }
-      const [copy, live] = [await changes(page, "mine"), await changes(page, "live")];
-      check(`the copy waits for its player (${copy}% of its picture changes, ${live}% of the stream's)`, copy < 35 && copy < live);
+      const [copy, live] = [await bar(page, "mine"), await bar(page, "live")];
+      await sleep(6000);
+      const [copyNow, liveNow] = [await bar(page, "mine"), await bar(page, "live")];
+      say("the recording's bar in the copy and in the stream, then 6 s later", [copy, live, copyNow, liveNow]);
+      check("the recording has stopped in the copy and goes on in the stream", copy > 0 && Math.abs(copyNow - copy) <= 1 && liveNow >= live + 3);
     }
     await page.keyboard.down(steer[n % steer.length]);
     pages.push(page);
