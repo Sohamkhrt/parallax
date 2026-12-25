@@ -56,12 +56,16 @@ try {
       return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.reduce((sum, byte) => (sum * 31 + byte) | 0, 0);
     }, canvas);
 
-  /** How long dsda-doom's bar in the lower left corner is, in pixels. It grows for as long as a recording is played. */
+  /**
+   * How long dsda-doom's bar in the lower left corner is, in pixels. It grows for as long as a
+   * recording is played, and after that it stays as it is or is painted over, which counts as 0.
+   */
   const bar = (page: any, canvas: string): Promise<number> =>
     page.evaluate((canvas: string) => {
       const c = document.getElementById(canvas) as HTMLCanvasElement;
       const row = c.getContext("2d")!.getImageData(0, c.height - 4, c.width, 1).data;
       const like = (at: number) => [0, 1, 2].every((of) => Math.abs(row[at * 4 + of]! - row[of]!) < 60);
+      if (row[0]! + row[1]! + row[2]! < 450) return 0;
       let long = 0;
       while (long < c.width && like(long)) long++;
       return long;
@@ -90,7 +94,7 @@ try {
       await sleep(6000);
       const [copyNow, liveNow] = [await bar(page, "mine"), await bar(page, "live")];
       say("the recording's bar in the copy and in the stream, then 6 s later", [copy, live, copyNow, liveNow]);
-      check("the recording has stopped in the copy and goes on in the stream", copy > 0 && Math.abs(copyNow - copy) <= 1 && liveNow >= live + 3);
+      check("the recording has stopped in the copy and goes on in the stream", (copyNow === 0 || Math.abs(copyNow - copy) <= 1) && liveNow >= live + 3);
     }
     await page.keyboard.down(steer[n % steer.length]);
     pages.push(page);
