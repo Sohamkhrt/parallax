@@ -10,7 +10,7 @@ on:
       deadline:
         default: "180"
 permissions:
-  contents: read
+  contents: write # for the pictures, on a branch of their own
   packages: write
 jobs:
   jump:
@@ -69,9 +69,12 @@ jobs:
           sudo journalctl -u 'virtax*' --no-pager -n 400
           sudo dmesg | tail -40
           free -h; df -h /
-      - uses: actions/upload-artifact@v4
+      - name: Keep the pictures
+        # On the branch "pictures", which holds only those of the last run.
         if: always()
-        with:
-          name: out
-          path: ${{ runner.temp }}/out
-          if-no-files-found: ignore
+        run: |
+          cd "$RUNNER_TEMP/out"
+          git init -q -b pictures
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Run $GITHUB_RUN_ID"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" pictures

@@ -1,10 +1,11 @@
 /**
  * Tries what only a real cluster can answer, and prints it: is a copy the same computer at the same second, how long
- * does a jump take, does its picture work, and what happens past virtax's 64 layers.
+ * does a jump take and which part of it, does its picture work, and what happens past virtax's 64 layers.
  *
  *   VIRTAX_API=... VIRTAX_API_KEY=... IMAGE=... node try/jump.ts [jumps] [copies at once]
  */
-import { writeFile, mkdir } from "node:fs/promises";
+import { mkdir, statfs, writeFile } from "node:fs/promises";
+import { cpus } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { connect, id } from "virtax";
 import { Feed, type Viewer } from "../src/feed.ts";
@@ -17,7 +18,24 @@ const out = process.env.OUT ?? "out";
 await mkdir(out, { recursive: true });
 
 const client = await connect();
-const machines = new VirtaxMachines(await connect(), {
+const jumping = await connect();
+/** How long each step of the jumps took, in milliseconds. */
+const steps: Record<string, number[]> = {};
+function timed<Of extends object>(of: Of, name: keyof Of & string) {
+  const does = (of[name] as (...given: unknown[]) => Promise<unknown>).bind(of);
+  const timing = async (...given: unknown[]) => {
+    const from = performance.now();
+    try {
+      return await does(...given);
+    } finally {
+      (steps[name] ??= []).push(performance.now() - from);
+    }
+  };
+  Object.defineProperty(of, name, { value: timing });
+}
+for (const name of ["capture", "create", "until", "exec"] as const) timed(jumping.machine, name);
+timed(jumping.image, "point");
+const machines = new VirtaxMachines(jumping, {
   image: process.env.IMAGE!,
   credentials: process.env.IMAGE_USER ? { username: process.env.IMAGE_USER, password: process.env.IMAGE_PASSWORD ?? "" } : undefined,
   name: "try",
@@ -77,6 +95,7 @@ const deadline = setTimeout(async () => {
 }, Number(process.env.DEADLINE_SECONDS ?? 600) * 1000);
 
 try {
+  say("computer", `${cpus().length} of ${cpus()[0]?.model}`);
   let from = performance.now();
   const source = await machines.stream();
   say("stream's machine made in ms", Math.round(performance.now() - from));
@@ -103,41 +122,55 @@ try {
   check("the stream goes on", (await watch(source, 2000)).frames > 0);
   await machines.remove(copy);
 
-  const took: number[] = [];
-  const there: string[] = [];
+  // The first copy stays throughout, so that its layers cannot be merged.
+  const there = [await machines.copy(source)];
+  let made = 0;
   let refused: string | undefined;
-  for (let n = 0; n < jumps && !refused; n++) {
-    from = performance.now();
-    try {
-      there.push(await machines.copy(source));
-      took.push(performance.now() - from);
-    } catch (error) {
-      refused = `jump ${n + 1}: ${(error as Error).message}`;
+  for (const running of [1, 4, atOnce]) {
+    while (there.length < running && !refused) there.push(await machines.copy(source));
+    const took: number[] = [];
+    for (const name in steps) steps[name] = [];
+    for (let n = 0; n < Math.ceil(jumps / 3) && !refused; n++) {
+      const from = performance.now();
+      try {
+        there.push(await machines.copy(source));
+        took.push(performance.now() - from);
+      } catch (error) {
+        refused = `jump ${made + 1}: ${(error as Error).message}`;
+        break;
+      }
+      made++;
+      await machines.remove(there.splice(there.length > 2 ? 1 : -1, 1)[0]!);
     }
-    // The first copy stays, so that its layers cannot be merged.
-    if (there.length > atOnce) await machines.remove(there.splice(1, 1)[0]!);
+    if (took.length) say(`a jump in ms with ${running} copies running: median, 95%, longest`, [0.5, 0.95, 1].map((at) => percentile(took, at)));
+    say("  its steps, median", Object.fromEntries(Object.entries(steps).map(([name, each]) => [name, each.length ? percentile(each, 0.5) : null])));
+    const seen = await Promise.all(there.map((machine) => watch(machine, 5000)));
+    say(`  ${there.length} copies watched at once, frames in 5 s`, seen.map(({ frames }) => frames));
+    check(`every one of ${there.length} copies has a picture`, seen.every(({ frames }) => frames > 0));
   }
-  say("jumps in a row", took.length);
-  if (took.length) say("a jump in ms: median, 95%, longest", [percentile(took, 0.5), percentile(took, 0.95), percentile(took, 1)]);
-  check(`${jumps} jumps with one copy held throughout${refused ? ` (${refused})` : ""}`, !refused);
-
-  const all = await Promise.all(there.map((machine) => watch(machine, 5000)));
-  say(`${there.length} copies watched at once, 5 s`, all.map(({ frames, kilobytes, first }) => ({ frames, kilobytes, first })));
-  check("every copy has a picture", all.every(({ frames }) => frames > 0));
+  check(`${made} jumps with one copy held throughout${refused ? ` (${refused})` : ""}`, !refused);
+  for (const machine of there.splice(1)) await machines.remove(machine);
 
   // Without the budget: captures one after another, while a copy holds the layers of the first.
-  const points = [];
+  const each: number[] = [];
   let ended = "no end within 80";
+  const free = async () => Math.round(Number(await statfs("/").then(({ bavail, bsize }) => bavail * bsize)) / 2 ** 30);
+  say("free disk before, GiB", await free());
   for (let n = 1; n <= 80; n++) {
+    const from = performance.now();
+    const point = await client.machine.capture(id.machine(source), { labels: { parallax: "try" } });
     try {
-      const point = await client.machine.capture(id.machine(source), { labels: { parallax: "try" } });
-      points.push(await client.waitForReady(point, { signal: AbortSignal.timeout(15_000) }));
+      await client.waitForReady(point, { signal: AbortSignal.timeout(15_000) });
+      each.push(performance.now() - from);
     } catch (error) {
       ended = `capture ${n}: ${(error as Error).message}`;
+      say("the point that was not ready", (await client.point.list()).find(({ id }) => id === point.id));
       break;
     }
   }
   say("captures without a budget, a copy held", ended);
+  say("each in ms", each.map(Math.round));
+  say("free disk after, GiB", await free());
 } catch (error) {
   console.error(error);
   failures.push(String(error));
