@@ -120,8 +120,9 @@ try {
     await page.keyboard.press("Control+C");
     await page.keyboard.type("clear; touch /mine; ls -d /mine\n", { delay: 40 });
     await sleep(1500);
+    // A command starts on the machine's disk, and the programs run on their own file system above it: see machine/start.
     const have = [];
-    for (const { id: machine } of await client.machine.list(mine)) have.push(await inside(machine, "ls -d /mine 2>/dev/null"));
+    for (const { id: machine } of await client.machine.list(mine)) have.push(await inside(machine, "ls -d /proc/$(pgrep -x parallax-screen)/root/mine 2>/dev/null"));
     check(`what a player writes is in their copy alone (${have.filter(Boolean).length} of ${have.length})`, have.filter(Boolean).length === 1);
   }
 
