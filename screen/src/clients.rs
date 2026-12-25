@@ -1,6 +1,7 @@
 //! The relays connected now, each with a queue of its own so that a slow one never holds up the encoder.
 
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -24,6 +25,8 @@ struct Inside {
 
 #[derive(Default)]
 pub struct Clients {
+    /// Set from a signal handler: this machine has just started as a copy of another.
+    pub copied: AtomicBool,
     inside: Mutex<Inside>,
     came: Condvar,
 }
@@ -33,6 +36,8 @@ impl Clients {
     pub fn join(&self, stream: TcpStream) -> Receiver<Arc<Vec<u8>>> {
         let (queue, waiting) = sync_channel(WAITING);
         let mut inside = self.inside.lock().unwrap();
+        // This client came to the copy, so it may not be let go with those that the copy was made with.
+        self.let_go(&mut inside);
         inside.clients.push(Client { stream, queue, started: false });
         inside.keyframe = true;
         self.came.notify_all();
@@ -77,11 +82,19 @@ impl Clients {
         });
     }
 
-    /// Lets go of every client. In a copy of the machine the connections it was copied with lead nowhere.
-    pub fn drop_all(&self) {
-        for client in self.inside.lock().unwrap().clients.drain(..) {
+    /// In a copy of the machine, lets go of the clients it was copied with, whose connections lead nowhere.
+    pub fn settle(&self) {
+        self.let_go(&mut self.inside.lock().unwrap());
+    }
+
+    fn let_go(&self, inside: &mut Inside) {
+        if !self.copied.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        for client in inside.clients.drain(..) {
             let _ = client.stream.shutdown(Shutdown::Both);
         }
+        inside.keyframe = true;
     }
 }
 
@@ -122,11 +135,16 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_lets_go_of_everyone() {
+    fn a_copy_lets_go_of_whom_it_was_made_with_and_keeps_whoever_came_to_it() {
         let clients = Clients::default();
-        let (ours, _theirs) = pair();
-        let _queue = clients.join(ours);
-        clients.drop_all();
-        assert!(clients.none());
+        let ((theirs, _a), (ours, _b)) = (pair(), pair());
+        let old = clients.join(theirs);
+        clients.copied.store(true, Ordering::Relaxed);
+        let new = clients.join(ours);
+        clients.settle();
+        assert!(clients.keyframe_asked());
+        clients.send(true, vec![1]);
+        assert!(old.recv().is_err());
+        assert_eq!(new.recv().unwrap()[0], 1);
     }
 }

@@ -48,6 +48,8 @@ export class VirtaxMachines implements Machines {
     const from = await this.#client.image.oci(image, { ...this.#described("disk"), ...(credentials && { credentials }) });
     const made = await this.#client.machine.create({ ...this.#described("stream"), from, cpus, memory });
     this.#source = (await this.#client.machine.until(made, "running")) as OciMachine;
+    // The first capture takes all of the memory and those after it only what changed, so no player should wait for it.
+    await this.remove(await this.copy(made.id));
     return made.id;
   }
 
@@ -120,6 +122,7 @@ export class VirtaxMachines implements Machines {
 export function stream(tunnel: Tunnel): Duplex {
   const output = tunnel.output[Symbol.asyncIterator]();
   return new Duplex({
+    allowHalfOpen: false,
     read() {
       output.next().then(
         ({ done, value }) => this.push(done ? null : Buffer.from(value.buffer, value.byteOffset, value.byteLength)),

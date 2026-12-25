@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { test, type TestContext } from "node:test";
 import { connect } from "virtax";
 import { control, type FakeExec } from "virtax/testing";
-import { VirtaxMachines } from "../src/virtax.ts";
+import { stream, VirtaxMachines } from "../src/virtax.ts";
 
 const options = { image: "parallax.example/doom:1", name: "test", cpus: 1, memory: 512 * 1024 * 1024, lasts: 60_000 };
 
@@ -24,9 +24,9 @@ async function setup(t: TestContext, code = 0) {
 test("a copy carries on from a point, has no network, and is told what it is", async (t) => {
   const { machines, ran, there } = await setup(t);
   const source = await machines.stream();
+  ran.length = 0;
   const copy = await machines.copy(source);
   assert.equal(there.machines.size, 2);
-  assert.equal(there.points.size, 1);
   for (const machine of there.machines.values()) assert.deepEqual(machine.shape.devices.map((device: object) => Object.keys(device).filter((key) => key === "net")), [[]]);
   assert.equal(ran.length, 1);
   assert.ok(copy.endsWith(ran[0]!.machine.replace(/^mch_/, "")));
@@ -37,9 +37,10 @@ test("a copy carries on from a point, has no network, and is told what it is", a
 test("players who jump together share a capture, and nothing is left at the end", async (t) => {
   const { machines, there } = await setup(t);
   const source = await machines.stream();
+  const before = new Set(there.points.keys());
   const copies = await Promise.all([machines.copy(source), machines.copy(source), machines.copy(source)]);
   assert.equal(new Set(copies).size, 3);
-  assert.equal(there.points.size, 1);
+  assert.equal([...there.points.keys()].filter((point) => !before.has(point)).length, 1);
   for (const copy of copies) await machines.remove(copy);
   assert.equal(there.machines.size, 1);
   await machines.close();
@@ -48,8 +49,7 @@ test("players who jump together share a capture, and nothing is left at the end"
 
 test("a copy that cannot be told what it is, is removed", async (t) => {
   const { machines, there } = await setup(t, 1);
-  const source = await machines.stream();
-  await assert.rejects(machines.copy(source), /could not be told/);
+  await assert.rejects(machines.stream(), /could not be told/);
   assert.equal(there.machines.size, 1);
   await machines.close();
 });
@@ -59,7 +59,7 @@ test("a new stage removes what one of its name left behind", async (t) => {
   await machines.copy(await machines.stream());
   const next = await open();
   await next.stream();
-  assert.deepEqual([there.machines.size, there.points.size], [1, 0]);
+  assert.equal(there.machines.size, 1);
   await next.close();
 });
 
@@ -72,4 +72,12 @@ test("the tunnel carries bytes both ways and closes", async (t) => {
   tunnel.destroy();
   await once(tunnel, "close");
   await machines.close();
+});
+
+test("a tunnel whose other end closes is closed here too, so that the relay connects again", async () => {
+  let closed = false;
+  const tunnel = stream({ output: (async function* () { yield new Uint8Array([1]); })(), write: async () => {}, end: async () => {}, close: async () => void (closed = true) });
+  tunnel.resume();
+  await once(tunnel, "close", { signal: AbortSignal.timeout(500) });
+  assert.ok(closed);
 });

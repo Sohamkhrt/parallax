@@ -124,6 +124,20 @@ try {
   const all = await Promise.all(there.map((machine) => watch(machine, 5000)));
   say(`${there.length} copies watched at once, 5 s`, all.map(({ frames, kilobytes, first }) => ({ frames, kilobytes, first })));
   check("every copy has a picture", all.every(({ frames }) => frames > 0));
+
+  // Without the budget: captures one after another, while a copy holds the layers of the first.
+  const points = [];
+  let ended = "no end within 80";
+  for (let n = 1; n <= 80; n++) {
+    try {
+      const point = await client.machine.capture(id.machine(source), { labels: { parallax: "try" } });
+      points.push(await client.waitForReady(point, { signal: AbortSignal.timeout(15_000) }));
+    } catch (error) {
+      ended = `capture ${n}: ${(error as Error).message}`;
+      break;
+    }
+  }
+  say("captures without a budget, a copy held", ended);
 } catch (error) {
   console.error(error);
   failures.push(String(error));
