@@ -9,6 +9,7 @@ on:
         options: [jump, play, tape, soak]
       program:
         type: choice
+        default: doom
         options: [doom, terminal]
       jumps:
         default: "70"
@@ -91,6 +92,8 @@ jobs:
             npm run build
             IDLE_SECONDS=3 node src/server.ts & stage=$!
             until curl -sf localhost:8080 >/dev/null; do kill -0 "$stage"; sleep 0.5; done
+            mkdir -p "$OUT"
+            trap 'sudo journalctl -u "virtax*" --no-pager -o short-iso-precise | gzip > "$OUT/virtax.log.gz"' EXIT
             node try/soak.ts "$((DEADLINE_SECONDS / 60))" "$stage"
             kill "$stage"; wait "$stage"
           else
@@ -105,7 +108,7 @@ jobs:
           free -h; df -h /
       - name: Keep the pictures
         # On the branch "pictures", which holds only those of the last run.
-        if: always() && (inputs.try == 'play' || inputs.try == 'tape' || (inputs.try == 'jump' && inputs.jumps != '0'))
+        if: always() && (inputs.try == 'play' || inputs.try == 'soak' || inputs.try == 'tape' || (inputs.try == 'jump' && inputs.jumps != '0'))
         run: |
           cd "$RUNNER_TEMP/out"
           git init -q -b pictures

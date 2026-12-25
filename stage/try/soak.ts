@@ -73,6 +73,9 @@ while (performance.now() < until) {
   await look();
 }
 await Promise.all(playing);
+// With every copy gone, what is still there is what the jumps left behind.
+await sleep(30_000);
+await look();
 console.log(JSON.stringify({ jumps, refused, unseen, streamEnded: ended }));
 process.exitCode = ended || refused || unseen ? 1 : 0;
 live.terminate();
