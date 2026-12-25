@@ -36,7 +36,7 @@ async function platform(): Promise<Machines> {
       credentials: process.env.IMAGE_USER ? { username: process.env.IMAGE_USER, password: process.env.IMAGE_PASSWORD ?? "" } : undefined,
       name: process.env.NAME ?? "parallax",
       cpus: number("CPUS", 1),
-      memory: number("MEMORY_MIB", 512) * 1024 * 1024,
+      memory: number("MEMORY_MIB", 256) * 1024 * 1024,
       lasts,
     });
   }

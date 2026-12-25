@@ -18,6 +18,8 @@ Measured by `stage/try/` on GitHub's hosted runners, with two processors and a m
 
 The last line is why `moments.ts` exists.
 
+A capture holds the stream's machine still, and everyone who watches sees that: 0.15 to 0.7 s for each jump over five recorded runs, longer the busier the processors are. On the one kind of processor that had both sizes, a machine of 256 MiB stood still for less time than one of 512, so 256 is the default.
+
 ## Parts
 
 | Part | What it does |
@@ -28,7 +30,7 @@ The last line is why `moments.ts` exists.
 | `machine/` | The image of the machine: a display, Doom and the screen program. It has no network. The stream plays recorded games of Freedoom, which dsda-doom works out as a game, so a copy can go on with one from where it is. |
 | `stage/web/` | The page, and at `/wall` the stream with every copy beside it. It decodes with WebCodecs. |
 | `cluster/up` | Installs virtax on the computer it runs on, as a cluster of one. |
-| `stage/try/` | What only a real cluster can answer: `jump.ts` times the machines, `play.ts` plays the whole site in a browser. `.github/workflows/virtax.yml` runs both on GitHub's runners. |
+| `stage/try/` | What only a real cluster can answer: `jump.ts` times the machines, `play.ts` plays the whole site in a browser, `tape.ts` records what a stage sends. `.github/workflows/virtax.yml` runs them on GitHub's runners. |
 
 One video is encoded per machine, whatever the number of viewers. A viewer that joins gets a fresh keyframe; a crowd that joins together shares one. A viewer whose network falls behind skips to the next keyframe and holds nobody up.
 

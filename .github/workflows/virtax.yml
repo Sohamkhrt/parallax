@@ -15,7 +15,7 @@ on:
         default: "180"
       memory:
         description: the machine's memory in MiB
-        default: "512"
+        default: "256"
 permissions:
   contents: write # for the pictures, on a branch of their own
   packages: write

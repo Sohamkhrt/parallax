@@ -40,7 +40,7 @@ const machines = new VirtaxMachines(jumping, {
   credentials: process.env.IMAGE_USER ? { username: process.env.IMAGE_USER, password: process.env.IMAGE_PASSWORD ?? "" } : undefined,
   name: "try",
   cpus: 1,
-  memory: Number(process.env.MEMORY_MIB ?? 512) * 1024 * 1024,
+  memory: Number(process.env.MEMORY_MIB ?? 256) * 1024 * 1024,
   lasts: 600_000,
 });
 const failures: string[] = [];
