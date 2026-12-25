@@ -16,7 +16,7 @@ Measured by `stage/try/` on GitHub's hosted runners, with two processors and a m
 | Jumps in a row while one copy is held | 70, none refused |
 | Captures with one copy held and nothing done about it | 60, and the next never becomes ready |
 
-The last line is why `moments.ts` exists.
+| `stage/src/moments.ts` | Decides when to capture. Each capture leaves a layer under the machine's memory and one under its disk. virtax allows 64 in memory and merges none that a copy still has, so a machine is captured at most 56 times. Before that the stage moves the stream to a new machine, and whoever plays stays where they are. |
 
 A capture holds the stream's machine still, and everyone who watches sees that: 0.15 to 0.7 s for each jump over seven recorded runs, longer the busier the processors are. On the one kind of processor that had both sizes, a machine of 256 MiB stood still for less time than one of 512, so 256 is the default.
 
@@ -26,7 +26,7 @@ A capture holds the stream's machine still, and everyone who watches sees that: 
 | --- | --- |
 | `screen/` | Rust. Runs inside every machine: reads the X display, encodes H.264, and types what the player types. The first client of a copy tells it so, and it lets go of the connections and keys it was copied with. |
 | `stage/src/` | TypeScript on Node. The relay (`feed.ts`), the copies and their time limits (`stage.ts`), and the web server. `machines.ts` is all it asks of the platform under it. |
-| `stage/src/moments.ts` | Decides when to capture. A machine's memory can have 64 layers and each capture adds one that cannot be merged while a copy of it is there, so clicks share captures, and share more as layers run out. |
+| `stage/src/moments.ts` | Decides when to capture. Each capture leaves a layer under the machine's memory and one under its disk. virtax allows 64 in memory and merges none that a copy still has, so a machine is captured at most 56 times. Before that the stage moves the stream to a new machine, and whoever plays stays where they are. |
 | `machine/` | The image of the machine: a display, a program and the screen program. It has no network. `terminal` is a shell that someone types in until a player presses a key. With `doom` the stream plays recorded games of Freedoom, which dsda-doom works out as a game, so a copy can go on with one from where it is. |
 | `stage/web/` | The page, and at `/wall` the stream with every copy beside it. It decodes with WebCodecs. |
 | `cluster/up` | Installs virtax on the computer it runs on, as a cluster of one. |

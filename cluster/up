@@ -45,7 +45,7 @@ name = "ctl-0"
 name = "worker-0"
 [worker.storage.pools.local]
 file = "/var/lib/virtax/pool.img"
-size = "${POOL_SIZE:-64GiB}"
+size = "${POOL_SIZE:-256GiB}"
 
 [[ingress]]
 name = "ingress-0"

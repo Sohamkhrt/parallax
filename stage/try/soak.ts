@@ -17,7 +17,13 @@ let took: number[] = [];
 let [jumps, refused, unseen, frames] = [0, 0, 0, 0];
 
 const live = new WebSocket(`${site.replace("http", "ws")}/live`);
-live.on("message", (_message, binary) => void (binary && frames++));
+let [frame, still] = [performance.now(), 0];
+live.on("message", (_message, binary) => {
+  if (!binary) return;
+  frames++;
+  still = Math.max(still, performance.now() - frame);
+  frame = performance.now();
+});
 let ended = false;
 live.on("close", () => (ended = true));
 
@@ -56,14 +62,14 @@ async function look(): Promise<void> {
     minute: Math.round(minutes - (until - performance.now()) / 60_000),
     jumps, refused, unseen,
     median: Math.round(sorted[sorted.length >> 1] ?? 0), longest: Math.round(sorted.at(-1) ?? 0),
-    frames,
+    frames, still: Math.round(still),
     stageMiB: Math.round(line(await readFile(`/proc/${stage}/status`, "utf8"), "VmRSS")),
     freeMemoryMiB: Math.round(line(await readFile("/proc/meminfo", "utf8"), "MemAvailable")),
     freeDiskGiB: Math.round((bavail * bsize) / 2 ** 30),
     poolMiB: Math.round(pool.volumes.reduce((sum, { used }) => sum + Number(used), 0) / 2 ** 20),
     machines: machines.length, points: points.length, disks: disks.length,
   }));
-  frames = 0;
+  [frames, still] = [0, 0];
 }
 
 const playing = [player(), player(), player()];

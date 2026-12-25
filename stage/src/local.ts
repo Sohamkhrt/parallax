@@ -32,6 +32,10 @@ export class LocalMachines implements Machines {
     return this.#start();
   }
 
+  worn(_source: MachineId): boolean {
+    return false;
+  }
+
   connect(machine: MachineId): Promise<Duplex> {
     return new Promise((resolve, reject) => {
       const socket = dial({ host: "127.0.0.1", port: port(Number(machine)), noDelay: true });

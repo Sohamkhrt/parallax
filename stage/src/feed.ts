@@ -49,6 +49,11 @@ export class Feed {
     return () => void this.#viewers.delete(viewer);
   }
 
+  /** Connects anew, to wherever `connect` leads now. Whoever watches goes on watching. */
+  move(): void {
+    this.#stream?.destroy();
+  }
+
   /** Sends a player's input on to the machine. */
   input(message: Buffer): void {
     this.#stream?.write(packed(message));

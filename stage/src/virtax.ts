@@ -4,8 +4,8 @@ import type { MachineId, Machines } from "./machines.ts";
 import { Moments } from "./moments.ts";
 import { ALONE } from "./wire.ts";
 
-/** virtax allows 64 layers. The rest is for those the machine has without us, and for a merge that is still under way. */
-const LAYERS = 56;
+/** virtax allows a machine 64 layers of memory. The rest is for those it has without us. */
+const CAPTURES = 56;
 const SCREEN_PORT = 7000;
 
 export type Options = {
@@ -18,8 +18,6 @@ export type Options = {
   cpus: number;
   /** In bytes. */
   memory: number;
-  /** How long a copy lives, in milliseconds. */
-  lasts: number;
 };
 
 /**
@@ -29,34 +27,45 @@ export type Options = {
 export class VirtaxMachines implements Machines {
   readonly #client: Client;
   readonly #options: Options;
-  readonly #moments: Moments<OciPoint>;
+  /** The machines that are or were the stream, and the captures of each. */
+  readonly #sources = new Map<MachineId, Moments<OciPoint>>();
   readonly #release = new Map<MachineId, () => void>();
-  #source: OciMachine | undefined;
+  #swept = false;
 
   constructor(client: Client, options: Options) {
     this.#client = client;
     this.#options = options;
-    this.#moments = new Moments({
-      capture: () => client.machine.capture(this.#source!, this.#described("moment")),
-      forget: (point) => client.point.remove(point),
-      budget: { layers: LAYERS, lasts: options.lasts },
-    });
   }
 
   async stream(): Promise<MachineId> {
-    await this.#sweep();
+    if (!this.#swept) await this.#sweep();
+    this.#swept = true;
     const { image, credentials, cpus, memory } = this.#options;
     const from = await this.#client.image.oci(image, { ...this.#described("disk"), ...(credentials && { credentials }) });
     const made = await this.#client.machine.create({ ...this.#described("stream"), from, cpus, memory });
-    this.#source = (await this.#client.machine.until(made, "running")) as OciMachine;
-    // The first capture takes all of the memory and those after it only what changed, so no player should wait for it.
-    await this.remove(await this.copy(made.id));
+    try {
+      const source = (await this.#client.machine.until(made, "running")) as OciMachine;
+      this.#sources.set(
+        made.id,
+        new Moments({
+          capture: () => this.#client.machine.capture(source, this.#described("moment")),
+          forget: (point) => this.#client.point.remove(point),
+          most: CAPTURES,
+        }),
+      );
+      // The first capture takes all of the memory and those after it only what changed, so no player should wait for it.
+      await this.remove(await this.copy(made.id));
+    } catch (error) {
+      await this.remove(made.id).catch((left: unknown) => console.error(`machine ${made.id} was not removed:`, left));
+      throw error;
+    }
     return made.id;
   }
 
   async copy(source: MachineId): Promise<MachineId> {
-    if (source !== this.#source?.id) throw new Error(`machine ${source} is not the stream`);
-    const { point, release } = await this.#moments.take();
+    const moments = this.#sources.get(source);
+    if (!moments) throw new Error(`machine ${source} is not the stream`);
+    const { point, release } = await moments.take();
     try {
       const from = await this.#client.image.point(point);
       let made: OciMachine;
@@ -80,6 +89,10 @@ export class VirtaxMachines implements Machines {
     }
   }
 
+  worn(source: MachineId): boolean {
+    return this.#sources.get(source)?.worn ?? false;
+  }
+
   async connect(machine: MachineId): Promise<Duplex> {
     const screen = stream(await this.#client.machine.tunnel(id.machine(machine), SCREEN_PORT));
     // A copy still has the connections and the pressed keys of the machine it was copied from. It is told so here
@@ -89,6 +102,8 @@ export class VirtaxMachines implements Machines {
   }
 
   async remove(machine: MachineId): Promise<void> {
+    await this.#sources.get(machine)?.retire();
+    this.#sources.delete(machine);
     await this.#gone(machine);
     // Only now: while the machine is there, it holds its layers.
     this.#release.get(machine)?.();

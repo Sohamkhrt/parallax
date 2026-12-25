@@ -1,5 +1,5 @@
 #!/bin/sh
-# Plays Freedoom's four recorded games one after another, 26 minutes in all. dsda-doom works a recording out as a game,
+# Plays Freedoom's four recorded games, 26 minutes in all, in an order that differs from machine to machine. dsda-doom works a recording out as a game,
 # from the keys that were pressed, so whoever presses J goes on playing it from there.
 set -eu
 settings="$HOME/.dsda-doom"
@@ -23,7 +23,7 @@ END
 # Without these SDL draws through an emulated graphics card, which takes a whole processor.
 export SDL_RENDER_DRIVER=software SDL_FRAMEBUFFER_ACCELERATION=software
 while true; do
-  for recording in 2 4 3 1; do
+  for recording in $(shuf -e 1 2 3 4); do
     /usr/games/dsda-doom -iwad /usr/share/games/doom/freedoom1.wad -playlump "demo$recording" -window -nosound || sleep 1
   done
 done

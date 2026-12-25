@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { connect } from "virtax";
 import { control } from "virtax/testing";
 import { stream, VirtaxMachines } from "../src/virtax.ts";
 import { ALONE } from "../src/wire.ts";
 
-const options = { image: "parallax.example/doom:1", name: "test", cpus: 1, memory: 512 * 1024 * 1024, lasts: 60_000 };
+const options = { image: "parallax.example/doom:1", name: "test", cpus: 1, memory: 512 * 1024 * 1024 };
 
 async function setup(t: TestContext) {
   const fake = await control();
@@ -42,6 +43,25 @@ test("players who jump together share a capture, and nothing is left at the end"
   assert.equal(there.machines.size, 1);
   await machines.close();
   assert.deepEqual([there.machines.size, there.points.size, there.disks.size], [0, 0, 0]);
+});
+
+test("the stream moves to a new machine, and copies of the old one stay", async (t) => {
+  const { machines, there } = await setup(t);
+  const old = await machines.stream();
+  const copy = await machines.copy(old);
+  while (!machines.worn(old)) await machines.remove(await machines.copy(old));
+  const next = await machines.stream();
+  assert.equal(machines.worn(next), false);
+  const last = machines.copy(old);
+  await machines.remove(old);
+  const latest = await last;
+  assert.deepEqual(new Set(there.machines.keys()), new Set([copy, latest, next]));
+  await machines.remove(copy);
+  await machines.remove(latest);
+  // Points are removed behind the callers' backs.
+  for (let tries = 0; there.points.size > 1 && tries < 50; tries++) await sleep(20);
+  assert.deepEqual([there.machines.size, there.points.size], [1, 1]);
+  await machines.close();
 });
 
 test("a copy that does not start is removed", async (t) => {

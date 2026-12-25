@@ -12,6 +12,7 @@ export class Player {
   #decoder: VideoDecoder | undefined;
   #codec = "";
   #shown = 0;
+  #time = 0;
   #closed = false;
   #stop = new AbortController();
 
@@ -52,8 +53,9 @@ export class Player {
 
   #told(told: Screen | Count): void {
     if ("watching" in told) return this.#on.count?.(told);
-    this.canvas.width = told.width;
-    this.canvas.height = told.height;
+    // Setting a size, also the same one, clears the picture. The stream says its size again when it moves to a new machine.
+    if (this.canvas.width !== told.width) this.canvas.width = told.width;
+    if (this.canvas.height !== told.height) this.canvas.height = told.height;
     document.documentElement.style.setProperty("--aspect", String(told.width / told.height));
   }
 
@@ -63,8 +65,10 @@ export class Player {
     const data = message.subarray(9);
     if (key) {
       const codec = codecOf(data);
-      if (codec && (codec !== this.#codec || this.#decoder?.state !== "configured")) this.#configure(codec);
+      // The time starts over when the stream moves to a new machine.
+      if (codec && (micros < this.#time || codec !== this.#codec || this.#decoder?.state !== "configured")) this.#configure(codec);
     }
+    this.#time = micros;
     if (this.#decoder?.state !== "configured") return;
     this.#decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: micros, data }));
   }

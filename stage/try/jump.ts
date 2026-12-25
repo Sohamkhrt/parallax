@@ -41,7 +41,6 @@ const machines = new VirtaxMachines(jumping, {
   name: "try",
   cpus: 1,
   memory: Number(process.env.MEMORY_MIB ?? 256) * 1024 * 1024,
-  lasts: 600_000,
 });
 const failures: string[] = [];
 const say = (what: string, value: unknown) => console.log(`${what}: ${JSON.stringify(value)}`);

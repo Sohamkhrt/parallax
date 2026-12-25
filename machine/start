@@ -1,16 +1,6 @@
 #!/bin/sh
 # Runs a program on a display of its own, and the screen program beside it: start <program> [arguments]
 set -eu
-# Everything runs on a file system that keeps its changes in memory. Each capture ends a layer of the machine's disk, and
-# virtax never merges those: a layer that something was written to takes 64 MiB of the pool for as long as the machine
-# is there, and makes the next copy slower to start. An empty one costs nothing.
-if [ -z "${IN_MEMORY:-}" ]; then
-  mount -t tmpfs live /mnt
-  mkdir /mnt/changes /mnt/work /mnt/all
-  mount -t overlay live -o lowerdir=/,upperdir=/mnt/changes,workdir=/mnt/work /mnt/all
-  for each in dev proc sys; do mount --rbind "/$each" "/mnt/all/$each"; done
-  IN_MEMORY=yes exec chroot /mnt/all "$0" "$@"
-fi
 export DISPLAY=:0 SDL_AUDIODRIVER=dummy HOME="${HOME:-/root}"
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
 Xvfb "$DISPLAY" -screen 0 "${SIZE:-640x480}x24" -nolisten tcp &

@@ -40,7 +40,6 @@ async function platform(): Promise<Machines> {
       name: process.env.NAME ?? "parallax",
       cpus: number("CPUS", 1),
       memory: number("MEMORY_MIB", 256) * 1024 * 1024,
-      lasts,
     });
   }
   return new LocalMachines({

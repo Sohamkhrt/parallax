@@ -17,6 +17,7 @@ function fake() {
   const machines: Machines = {
     stream: start,
     copy: start,
+    worn: () => false,
     connect: async () => new Duplex({ read() {}, write: (_chunk, _encoding, done) => done() }),
     remove: async (id) => void there.delete(id),
     close: async () => there.clear(),
@@ -93,4 +94,29 @@ test("a copy is handed to its player once, also when its connection is made agai
   assert.equal(made.length, 3);
   assert.deepEqual(wrote, [["1", "0000000610010000006a"]]);
   await stage.close();
+});
+
+test("the stream moves to a new machine when its own is worn, and whoever watches or plays stays", async (t) => {
+  const { machines, there } = fake();
+  machines.worn = (source) => source === "0";
+  // Each machine sends pictures that say which one it is.
+  machines.connect = async (machine) => {
+    const picture = Buffer.concat([Buffer.from([0, 0, 0, 11, 2, 1]), Buffer.alloc(8), Buffer.from([Number(machine)])]);
+    const timer = setInterval(() => screen.push(picture), 5);
+    const screen: Duplex = new Duplex({ read() {}, write: (_chunk, _encoding, done) => done(), destroy: (error, done) => (clearInterval(timer), done(error)) });
+    return screen;
+  };
+  const stage = await Stage.open(machines, { most: 3, lasts: 5000, idle: 5000 });
+  t.after(() => stage.close());
+  const seen = new Set<number>();
+  let over = false;
+  stage.live.watch({ waiting: 0, hello() {}, frame: (bytes) => void seen.add(bytes.at(-1)!), over: () => void (over = true) });
+  await stage.jump();
+  await stage.jump();
+  await sleep(600);
+  assert.deepEqual([...seen], [0, 2]);
+  assert.equal(over, false);
+  assert.deepEqual([...there].sort(), ["1", "2", "3"]);
+  await stage.close();
+  assert.equal(there.size, 0);
 });

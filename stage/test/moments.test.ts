@@ -3,10 +3,8 @@ import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { Moments } from "../src/moments.ts";
 
-const MINUTE = 60_000;
-
-function setup(layers: number, lasts = 10 * MINUTE) {
-  const state = { now: 0, captured: 0, forgotten: [] as number[], fails: false };
+function setup(most = 56) {
+  const state = { captured: 0, forgotten: [] as number[], fails: false };
   const moments = new Moments<number>({
     capture: async () => {
       await turn();
@@ -14,62 +12,68 @@ function setup(layers: number, lasts = 10 * MINUTE) {
       return state.captured++;
     },
     forget: async (point) => void state.forgotten.push(point),
-    budget: { layers, lasts },
-    now: () => state.now,
+    most,
   });
   return { state, moments };
 }
 
 test("clicks during a capture share it, and a later one gets its own", async () => {
-  const { state, moments } = setup(56);
+  const { moments } = setup();
   const together = await Promise.all([moments.take(), moments.take(), moments.take()]);
   assert.deepEqual(together.map(({ point }) => point), [0, 0, 0]);
-  state.now += 1;
   assert.equal((await moments.take()).point, 1);
 });
 
-test("an hour of clicks every second stays within the layers, and nobody starts far back", async () => {
-  const { state, moments } = setup(56);
-  const copies: { until: number; release: () => void }[] = [];
-  let taken = 0;
-  let last = -1;
-  let oldest = 0;
-  for (; state.now < 60 * MINUTE; state.now += 1000) {
-    while (copies[0] && copies[0].until <= state.now) copies.shift()!.release();
+test("a machine is captured only so often, is worn before that, and later clicks start from the last capture", async () => {
+  const { state, moments } = setup(8);
+  const worn = [];
+  const points = [];
+  for (let n = 0; n < 10; n++) {
+    // Every copy leaves at once: that gives no capture back.
     const { point, release } = await moments.take();
-    if (point !== last) [last, taken] = [point, state.now];
-    oldest = Math.max(oldest, state.now - taken);
-    copies.push({ until: state.now + 10 * MINUTE, release });
-    assert.ok(moments.layers <= 56, `${moments.layers} layers after ${state.now / 1000} s`);
+    release();
+    points.push(point);
+    worn.push(moments.worn);
   }
-  assert.ok(oldest <= 30_000, `a copy started ${oldest / 1000} s back`);
-  assert.ok(state.captured > 200, `${state.captured} captures`);
+  assert.equal(worn.indexOf(true), 5);
+  assert.deepEqual(points, [0, 1, 2, 3, 4, 5, 6, 7, 7, 7]);
+  assert.equal(state.captured, 8);
 });
 
-test("a moment is forgotten once no copy of it or of an older one is left", async () => {
-  const { state, moments } = setup(56);
-  const first = await moments.take();
-  state.now = 1;
-  const second = await moments.take();
-  state.now = 2;
-  await moments.take();
+test("a moment is forgotten once no copy of it is left, and the latest stays", async () => {
+  const { state, moments } = setup();
+  const [first, second, third] = [await moments.take(), await moments.take(), await moments.take()];
   second.release();
+  third.release();
   await turn();
-  assert.deepEqual(state.forgotten, []);
-  assert.equal(moments.layers, 3);
+  assert.deepEqual(state.forgotten, [1]);
   first.release();
   first.release();
   await turn();
-  assert.deepEqual(state.forgotten, [0, 1]);
-  assert.equal(moments.layers, 1);
+  assert.deepEqual(state.forgotten, [1, 0]);
+});
+
+test("a retired machine ends its last capture first, and keeps no moment but those that have copies", async () => {
+  const { state, moments } = setup();
+  const kept = await moments.take();
+  (await moments.take()).release();
+  const under = moments.take();
+  await moments.retire();
+  assert.equal(state.captured, 3);
+  (await under).release();
+  await turn();
+  assert.deepEqual(state.forgotten.sort(), [1, 2]);
+  await assert.rejects(moments.take(), /cannot be captured/);
+  kept.release();
+  await turn();
+  assert.deepEqual(state.forgotten, [1, 2, 0]);
 });
 
 test("a capture that fails is told to everyone who shared it, and the next click tries again", async () => {
-  const { state, moments } = setup(56);
+  const { state, moments } = setup();
   state.fails = true;
   const both = await Promise.allSettled([moments.take(), moments.take()]);
   assert.deepEqual(both.map(({ status }) => status), ["rejected", "rejected"]);
-  assert.equal(moments.layers, 0);
   state.fails = false;
   assert.equal((await moments.take()).point, 0);
 });

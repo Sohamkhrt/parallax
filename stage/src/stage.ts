@@ -29,7 +29,9 @@ export type Limits = {
 export class Stage {
   readonly #machines: Machines;
   readonly #limits: Limits;
-  readonly #source: MachineId;
+  #source: MachineId;
+  #moving: Promise<void> | undefined;
+  #closed = false;
   readonly #takes = new Map<string, Held>();
   readonly live: Feed;
   #making = 0;
@@ -42,7 +44,7 @@ export class Stage {
     this.#machines = machines;
     this.#limits = limits;
     this.#source = source;
-    this.live = new Feed(() => machines.connect(source));
+    this.live = new Feed(() => machines.connect(this.#source));
   }
 
   get playing(): number {
@@ -57,7 +59,8 @@ export class Stage {
     if (this.#takes.size + this.#making >= this.#limits.most) throw new Full("every copy is taken");
     this.#making++;
     try {
-      const machine = await this.#machines.copy(this.#source);
+      const source = this.#source;
+      const machine = await this.#machines.copy(source).finally(() => this.#move(source));
       const key = randomBytes(16).toString("hex");
       const held: Held = {
         key,
@@ -75,6 +78,23 @@ export class Stage {
     } finally {
       this.#making--;
     }
+  }
+
+  /** Moves the stream from a machine that is worn to a new one, behind the backs of those who play. */
+  #move(from: MachineId): void {
+    if (this.#moving || this.#closed || from !== this.#source || !this.#machines.worn(from)) return;
+    const began = performance.now();
+    this.#moving = (async () => {
+      const next = await this.#machines.stream();
+      if (!this.#closed) await plays(() => this.#machines.connect(next));
+      if (this.#closed) return;
+      this.#source = next;
+      this.live.move();
+      console.log(`the stream moved to a new machine, made in ${((performance.now() - began) / 1000).toFixed(1)} s`);
+      await this.#machines.remove(from);
+    })()
+      .catch((error: unknown) => console.error("the stream did not move well to a new machine:", error))
+      .finally(() => (this.#moving = undefined));
   }
 
   /**
@@ -135,8 +155,26 @@ export class Stage {
   }
 
   async close(): Promise<void> {
+    this.#closed = true;
+    await this.#moving;
     this.live.close();
     await Promise.all([...this.#takes.keys()].map((key) => this.end(key)));
     await this.#machines.close();
   }
+}
+
+/** Waits until a machine's program is up, which is when its picture has moved for a second or so. */
+async function plays(connect: () => Promise<Duplex>): Promise<void> {
+  let frames = 0;
+  await new Promise<void>((resolve) => {
+    const feed = new Feed(connect);
+    const done = () => {
+      clearTimeout(late);
+      feed.close();
+      resolve();
+    };
+    // A program that stands still is shown as it is.
+    const late = setTimeout(done, 15_000);
+    feed.watch({ waiting: 0, hello: () => {}, frame: () => void (++frames === 30 && done()), over: () => {} });
+  });
 }
