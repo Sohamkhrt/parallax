@@ -24,6 +24,9 @@ const number = (name: string, otherwise: number) => {
   return value;
 };
 
+/** What the page says of the keys to whoever has a copy. */
+const hint = (process.env.HINT ?? "Arrows move, A and D sidestep, Ctrl fires, Space opens doors.").replace(/[&<]/g, (c) => (c === "&" ? "&amp;" : "&lt;"));
+
 const lasts = number("COPY_SECONDS", 600) * 1000;
 
 /** On virtax when `VIRTAX_API` names one, and otherwise on this computer, where nothing can be copied. */
@@ -78,7 +81,8 @@ async function answer(request: IncomingMessage, response: ServerResponse): Promi
   const file = request.method === "GET" ? FILES[pathname] : undefined;
   if (!file) return void response.writeHead(404).end();
   response.writeHead(200, { "content-type": file[1], "cache-control": "no-cache" });
-  response.end(await readFile(new URL(file[0], root)));
+  const content = await readFile(new URL(file[0], root));
+  response.end(pathname === "/" ? content.toString().replace("{{hint}}", () => hint) : content);
 }
 
 function json(response: ServerResponse, status: number, body: unknown): void {

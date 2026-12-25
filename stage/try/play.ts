@@ -9,6 +9,7 @@ import { mkdir } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { connect, id } from "virtax";
 
+const terminal = process.env.PROGRAM === "terminal";
 const players = Number(process.argv[2] ?? 4);
 const out = process.env.OUT ?? "out";
 const site = "http://localhost:8080";
@@ -84,7 +85,7 @@ try {
     await page.click("#jump");
     await page.waitForSelector("[data-at=copy]", { timeout: 30_000 });
     took.push(Number(await page.evaluate(() => document.documentElement.dataset.took)));
-    if (n === 0) {
+    if (n === 0 && !terminal) {
       // Nobody presses anything, so from here on the marine stands still, unlike the stream's.
       for (const picture of ["2-jumped", "2-jumped-1s", "2-jumped-3s"]) {
         await page.screenshot({ path: `${out}/${picture}.png` });
@@ -96,16 +97,33 @@ try {
       say("the recording's bar in the copy and in the stream, then 6 s later", [copy, live, copyNow, liveNow]);
       check("the recording has stopped in the copy and goes on in the stream", (copyNow === 0 || Math.abs(copyNow - copy) <= 1) && liveNow >= live + 3);
     }
-    await page.keyboard.down(steer[n % steer.length]);
+    if (terminal) await page.keyboard.press("Control+C");
+    else await page.keyboard.down(steer[n % steer.length]);
     pages.push(page);
   }
   say("click to picture in the browser, ms", took);
   await sleep(2000);
   const [before, live] = [await shown(pages[0], "mine"), await shown(pages[0], "live")];
-  await sleep(1000);
-  check("the copy moves", before !== (await shown(pages[0], "mine")));
+  // Whoever types in the terminal rests for up to four seconds, and a copy of it waits for its player.
+  await sleep(terminal ? 6000 : 1000);
+  if (!terminal) check("the copy moves", before !== (await shown(pages[0], "mine")));
   check("the stream moves on", live !== (await shown(pages[0], "live")));
   await pages[0].screenshot({ path: `${out}/3-playing.png` });
+
+  if (terminal) {
+    const inside = async (machine: string, script: string) => {
+      const ran = await client.machine.exec(id.machine(machine), ["/bin/sh", "-c", script]);
+      return new TextDecoder().decode(ran.output).trim();
+    };
+    const [page] = pages;
+    // Whatever was half typed goes first.
+    await page.keyboard.press("Control+C");
+    await page.keyboard.type("clear; touch /mine; ls -d /mine\n", { delay: 40 });
+    await sleep(1500);
+    const have = [];
+    for (const { id: machine } of await client.machine.list(mine)) have.push(await inside(machine, "ls -d /mine 2>/dev/null"));
+    check(`what a player writes is in their copy alone (${have.filter(Boolean).length} of ${have.length})`, have.filter(Boolean).length === 1);
+  }
 
   const machines = await client.machine.list(mine);
   check("one machine for the stream and one for each player", machines.length === players + 1);
@@ -114,6 +132,16 @@ try {
     const ran = await client.machine.exec(id.machine(machine), ["sh", "-c", "tail -n +2 /proc/net/route; grep -v ' lo$' /proc/net/ipv6_route"]);
     const routes = new TextDecoder().decode(ran.output).trim();
     check(`machine ${machine} has no way out (${routes})`, routes === "");
+  }
+
+  if (terminal) {
+    const [page] = pages;
+    await page.keyboard.type("rm -rf /usr/bin /home /etc; ls /etc\n", { delay: 40 });
+    await sleep(2500);
+    await page.screenshot({ path: `${out}/5-wrecked.png` });
+    const live = await shown(page, "live");
+    await sleep(4000);
+    check("the stream goes on when a copy is wrecked", live !== (await shown(page, "live")));
   }
 
   const wall = await open("/wall");

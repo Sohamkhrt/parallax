@@ -1,0 +1,7 @@
+#!/bin/sh
+# A terminal that fills the display, with a shell in it that someone types in: see typist.
+set -eu
+size="${SIZE:-640x480}"
+# A letter of this font is 9 by 19, and there are 6 around them all.
+exec xterm -geometry "$(((${size%x*} - 12) / 9))x$(((${size#*x} - 12) / 19))+0+0" -b 6 -bw 0 +sb \
+  -fa "DejaVu Sans Mono" -fs 11 -bg "#17161f" -fg "#e8e4da" -e "$(dirname "$(readlink -f "$0")")/typist"

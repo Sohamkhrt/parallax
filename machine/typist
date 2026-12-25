@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+"""A shell in which someone types, until a key is pressed in its terminal. From then on whoever pressed it has the shell."""
+import fcntl, os, pty, random, select, signal, sys, termios, time, tty
+
+LIFE = r'''cat > life.py <<'END'
+import os, random, time
+W, H = os.get_terminal_size()
+H -= 2
+live = {(random.randrange(W), random.randrange(H)) for _ in range(W * H // 5)}
+for age in range(400):
+    print("\033[H" + "\n".join("".join("#" if (x, y) in live else " " for x in range(W)) for y in range(H)))
+    print(f"generation {age}, {len(live)} alive ", end="", flush=True)
+    near = {}
+    for x, y in live:
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                if a or b:
+                    at = (x + a) % W, (y + b) % H
+                    near[at] = near.get(at, 0) + 1
+    live = {at for at, n in near.items() if n == 3 or n == 2 and at in live}
+    time.sleep(0.05)
+END
+'''
+# What is typed, and how many seconds pass before the next.
+LINES = [
+    ("clear", 1), ("uname -a", 2), ("# this whole computer is live. jump in and it is yours", 3),
+    ("free -h; df -h /", 3), (LIFE, 1), ("clear; python3 life.py", 30), ("ls -la", 2),
+    ("ps aux | head -12", 4), ("rm life.py", 2),
+]
+
+
+def typed():
+    """Each key that is pressed, and how long to wait after it."""
+    while True:
+        for line, rest in LINES:
+            for letter in line.rstrip("\n"):
+                yield letter.replace("\n", "\r"), random.uniform(0.02, 0.09)
+            yield "\r", rest
+
+
+shell, terminal = pty.fork()
+if shell == 0:
+    # A script that starts something in the background has it ignore these, and all that it starts in turn.
+    for each in (signal.SIGINT, signal.SIGQUIT):
+        signal.signal(each, signal.SIG_DFL)
+    os.chdir(os.environ.get("HOME", "/"))
+    os.environ["PS1"] = r"\[\e[1;36m\]live\[\e[0m\]:\w\$ "
+    os.execvp("bash", ["bash", "--norc", "--noprofile"])
+
+
+def fit(*_):
+    fcntl.ioctl(terminal, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))
+
+
+signal.signal(signal.SIGWINCH, fit)
+fit()
+before = termios.tcgetattr(0)
+tty.setraw(0)
+keys = typed()
+due = time.monotonic() + 1
+try:
+    while True:
+        wait = None if keys is None else max(0, due - time.monotonic())
+        ready = select.select([0, terminal], [], [], wait)[0]
+        if terminal in ready:
+            os.write(1, os.read(terminal, 65536))
+        if 0 in ready:
+            keys = None
+            os.write(terminal, os.read(0, 4096))
+        if keys is not None and time.monotonic() >= due:
+            key, rest = next(keys)
+            os.write(terminal, key.encode())
+            due = time.monotonic() + rest
+except OSError:
+    pass  # The shell has ended.
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, before)

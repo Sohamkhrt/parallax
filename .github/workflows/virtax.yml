@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       try:
-        description: jump times the machines alone, play runs the whole site in a browser, tape records it
+        description: jump times the machines alone, play runs the whole site in a browser, tape records it, soak keeps players coming for the deadline
         type: choice
-        options: [jump, play, tape]
+        options: [jump, play, tape, soak]
+      program:
+        type: choice
+        options: [doom, terminal]
       jumps:
         default: "70"
       copies:
@@ -22,7 +25,7 @@ permissions:
 jobs:
   jump:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,9 +49,9 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
-          image=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr A-Z a-z)/doom:$GITHUB_SHA
+          image=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr A-Z a-z)/${{ inputs.program }}:$GITHUB_SHA
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build -f machine/Dockerfile -t "$image" .
+          docker build -f machine/Dockerfile --build-arg PROGRAM=${{ inputs.program }} --build-arg SIZE=${{ inputs.program == 'terminal' && '804x620' || '640x480' }} -t "$image" .
           docker push "$image"
           echo "IMAGE=$image" >> "$GITHUB_ENV"
       - name: Install virtax
@@ -65,10 +68,14 @@ jobs:
           OUT: ${{ runner.temp }}/out
           JUMPS: ${{ inputs.jumps }}
           COPIES: ${{ inputs.copies }}
+          PROGRAM: ${{ inputs.program }}
           MEMORY_MIB: ${{ inputs.memory }}
           DEADLINE_SECONDS: ${{ inputs.deadline }}
         run: |
           npm ci
+          if [ "$PROGRAM" = terminal ]; then
+            export HANDOVER_KEYSYM= HINT="Type. It is your computer now."
+          fi
           if [ "${{ inputs.try }}" = play ]; then
             npm run build
             npm install --no-save playwright-core
@@ -79,6 +86,12 @@ jobs:
             node src/server.ts & stage=$!
             until curl -sf localhost:8080 >/dev/null; do kill -0 "$stage"; sleep 0.5; done
             timeout "$DEADLINE_SECONDS" node try/tape.ts "$OUT/tape" "$COPIES"
+            kill "$stage"; wait "$stage"
+          elif [ "${{ inputs.try }}" = soak ]; then
+            npm run build
+            IDLE_SECONDS=3 node src/server.ts & stage=$!
+            until curl -sf localhost:8080 >/dev/null; do kill -0 "$stage"; sleep 0.5; done
+            node try/soak.ts "$((DEADLINE_SECONDS / 60))" "$stage"
             kill "$stage"; wait "$stage"
           else
             node try/jump.ts "$JUMPS" "$COPIES"
@@ -92,7 +105,7 @@ jobs:
           free -h; df -h /
       - name: Keep the pictures
         # On the branch "pictures", which holds only those of the last run.
-        if: always() && (inputs.try != 'jump' || inputs.jumps != '0')
+        if: always() && (inputs.try == 'play' || inputs.try == 'tape' || (inputs.try == 'jump' && inputs.jumps != '0'))
         run: |
           cd "$RUNNER_TEMP/out"
           git init -q -b pictures
