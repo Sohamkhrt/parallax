@@ -75,3 +75,22 @@ test("a copy whose player left is removed, also while the wall shows it", async 
   assert.equal(there.size, 1);
   await stage.close();
 });
+
+test("a copy is handed to its player once, also when its connection is made again", async () => {
+  const { machines } = fake();
+  const wrote: [string, string][] = [];
+  const made: Duplex[] = [];
+  machines.connect = async (machine) => {
+    const screen = new Duplex({ read() {}, write: (chunk: Buffer, _encoding, done) => (wrote.push([machine, chunk.toString("hex")]), done()) });
+    made.push(screen);
+    return screen;
+  };
+  const stage = await Stage.open(machines, { most: 1, lasts: 2000, idle: 2000, handover: 0x6a });
+  await stage.jump();
+  await sleep(250);
+  made[1]!.destroy();
+  await sleep(300);
+  assert.equal(made.length, 3);
+  assert.deepEqual(wrote, [["1", "0000000610010000006a"], ["1", "0000000610000000006a"]]);
+  await stage.close();
+});

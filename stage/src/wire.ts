@@ -56,6 +56,13 @@ export function isInput(message: Buffer): boolean {
   return message.length > 0 && ASKS.get(message[0]!) === message.length;
 }
 
+/** A key by its X keysym, pressed or let go, as a player's browser would send it. */
+export function key(keysym: number, down: boolean): Buffer {
+  const message = Buffer.from([16, down ? 1 : 0, 0, 0, 0, 0]);
+  message.writeUInt32BE(keysym, 2);
+  return packed(message);
+}
+
 export function packed(message: Buffer): Buffer {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(message.length);

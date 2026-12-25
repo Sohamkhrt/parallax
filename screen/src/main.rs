@@ -125,8 +125,13 @@ fn serve(stream: TcpStream, hello: &[u8], input: &Arc<Mutex<Input>>, clients: &A
         loop {
             match wire::read_ask(&mut reads) {
                 Ok(Some(Ask::Keyframe)) => clients.ask_keyframe(),
-                Ok(Some(Ask::Alone)) => clients.only(number),
                 Ok(Some(ask)) => {
+                    let ask = if ask == Ask::Alone {
+                        clients.only(number);
+                        Ask::Release
+                    } else {
+                        ask
+                    };
                     if let Err(error) = input.lock().unwrap().take(ask) {
                         eprintln!("screen: input failed: {error:#}");
                     }
@@ -139,7 +144,9 @@ fn serve(stream: TcpStream, hello: &[u8], input: &Arc<Mutex<Input>>, clients: &A
             }
         }
         // Nobody is left holding a key on behalf of a client that went away.
-        let _ = input.lock().unwrap().take(Ask::Release);
+        if !clients.replaced(number) {
+            let _ = input.lock().unwrap().take(Ask::Release);
+        }
         let _ = reads.shutdown(std::net::Shutdown::Both);
     });
     Ok(())

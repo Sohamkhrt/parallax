@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
+import type { Duplex } from "node:stream";
 import { Feed } from "./feed.ts";
 import type { MachineId, Machines } from "./machines.ts";
+import { key as pressed } from "./wire.ts";
+
+/** How long the handover's key is held, in milliseconds. */
+const HELD = 200;
 
 export class Full extends Error {}
 
@@ -19,6 +24,8 @@ export type Limits = {
   lasts: number;
   /** How long a copy stays when its player has left, in milliseconds. */
   idle: number;
+  /** The X keysym of the key that makes the program take its player's keys, for one that plays by itself till then. */
+  handover?: number | undefined;
 };
 
 /** The stream everyone watches, and the copies that players took of it. */
@@ -60,7 +67,7 @@ export class Stage {
         name: randomBytes(4).toString("hex"),
         machine,
         players: 0,
-        feed: new Feed(() => this.#machines.connect(machine)),
+        feed: new Feed(this.#handedOver(machine)),
         until: Date.now() + this.#limits.lasts,
         timer: setTimeout(() => void this.end(key), this.#limits.lasts),
         idle: undefined,
@@ -71,6 +78,22 @@ export class Stage {
     } finally {
       this.#making--;
     }
+  }
+
+  /** Connects to a copy, and the first time presses the key that hands the program over. */
+  #handedOver(machine: MachineId): () => Promise<Duplex> {
+    let keysym = this.#limits.handover;
+    return async () => {
+      const screen = await this.#machines.connect(machine);
+      if (keysym) {
+        const up = pressed(keysym, false);
+        screen.write(pressed(keysym, true));
+        keysym = undefined;
+        // A program that looks at the keys once a frame misses one that is let go at once.
+        setTimeout(() => screen.writable && screen.write(up), HELD);
+      }
+      return screen;
+    };
   }
 
   /** The copy of this key, now that its player is here. Every call is matched by one of `left`. */

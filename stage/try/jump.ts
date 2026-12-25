@@ -116,7 +116,7 @@ try {
   // A process that counts, only in memory. A copy has the same process, and its count goes on from there.
   await inside(source, "nohup sh -c 'n=0; while true; do n=$((n+1)); echo $n > /dev/shm/count; sleep 0.1; done' >/dev/null 2>&1 & echo $! > /dev/shm/counter");
   await sleep(2000);
-  const look = "cat /dev/shm/counter /dev/shm/count; pgrep -f chocolate-doom | head -1; cat /proc/sys/kernel/random/boot_id";
+  const look = "cat /dev/shm/counter /dev/shm/count; pgrep -f dsda-doom | head -1; cat /proc/sys/kernel/random/boot_id";
   const before = (await inside(source, look)).split("\n");
   from = performance.now();
   const copy = await machines.copy(source);

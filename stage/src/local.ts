@@ -9,6 +9,7 @@ import type { MachineId, Machines } from "./machines.ts";
  *
  * Its `copy` is not a copy. It starts the program anew, because an ordinary process cannot be copied with its
  * display. It is here to work on the video, the input and the page, and it says nothing about jumping in.
+ * The key that hands the program over comes before the program is up, so here a copy goes on playing by itself.
  */
 export class LocalMachines implements Machines {
   readonly #screen: string;

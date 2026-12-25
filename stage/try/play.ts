@@ -58,7 +58,7 @@ try {
 
   const took: number[] = [];
   const pages: any[] = [];
-  const steer = ["ArrowUp", "ArrowLeft", "ArrowRight", "Control"];
+  const steer = ["ArrowUp", "ArrowLeft", "ArrowRight", "KeyA"];
   for (let n = 0; n < players; n++) {
     const page = await open("/");
     await page.waitForSelector("#jump:enabled", { timeout: 30_000 });
@@ -69,7 +69,13 @@ try {
     await page.click("#jump");
     await page.waitForSelector("[data-at=copy]", { timeout: 30_000 });
     took.push(Number(await page.evaluate(() => document.documentElement.dataset.took)));
-    if (n === 0) await page.screenshot({ path: `${out}/2-jumped.png` });
+    if (n === 0) {
+      // Nobody presses anything, so from here on the marine stands where the stream's was.
+      for (const picture of ["2-jumped", "2-jumped-1s", "2-jumped-3s"]) {
+        await page.screenshot({ path: `${out}/${picture}.png` });
+        await sleep(picture === "2-jumped" ? 1000 : 2000);
+      }
+    }
     await page.keyboard.down(steer[n % steer.length]);
     pages.push(page);
   }
@@ -84,14 +90,15 @@ try {
   const machines = await client.machine.list(mine);
   check("one machine for the stream and one for each player", machines.length === players + 1);
   for (const { id: machine } of machines) {
-    const ran = await client.machine.exec(id.machine(machine), ["ls", "/sys/class/net"]);
-    const devices = new TextDecoder().decode(ran.output).split(/\s+/).filter(Boolean);
-    check(`machine ${machine} has no network but itself (${devices})`, devices.every((device) => device === "lo"));
+    // The first line of each is a heading. Without a route, no address but its own can be reached.
+    const ran = await client.machine.exec(id.machine(machine), ["sh", "-c", "tail -n +2 /proc/net/route; grep -v ' lo$' /proc/net/ipv6_route"]);
+    const routes = new TextDecoder().decode(ran.output).trim();
+    check(`machine ${machine} has no way out (${routes})`, routes === "");
   }
 
   const wall = await open("/wall");
   await sleep(4000);
-  check("the wall shows every copy", (await wall.locator("#wall > div").count()) === players);
+  check("the wall shows every copy", (await wall.locator("#wall > div").count()) === players + 1);
   await wall.screenshot({ path: `${out}/4-wall.png` });
   await wall.close();
 

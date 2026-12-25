@@ -42,7 +42,7 @@ async function platform(): Promise<Machines> {
   }
   return new LocalMachines({
     screen: process.env.SCREEN ?? new URL("../screen/target/release/parallax-screen", root).pathname,
-    program: (process.env.PROGRAM ?? "/usr/games/chocolate-doom -iwad /usr/share/games/doom/freedoom1.wad -window -geometry 640x480 -nograbmouse").split(" "),
+    program: (process.env.PROGRAM ?? new URL("../machine/doom", root).pathname).split(" "),
     size: process.env.SIZE ?? "640x480",
   });
 }
@@ -51,6 +51,8 @@ const stage = await Stage.open(await platform(), {
   most: number("MOST_COPIES", 30),
   lasts,
   idle: number("IDLE_SECONDS", 20) * 1000,
+  // J, which machine/doom listens to.
+  handover: process.env.HANDOVER_KEYSYM === "" ? undefined : number("HANDOVER_KEYSYM", 0x6a),
 });
 
 const server = createServer((request, response) => {

@@ -20,6 +20,8 @@ struct Client {
 #[derive(Default)]
 struct Inside {
     came: u64,
+    /// The last client that was to be alone. Those that came before it are gone, and so are the keys they held.
+    alone: u64,
     clients: Vec<Client>,
     keyframe: bool,
 }
@@ -83,13 +85,20 @@ impl Clients {
 
     /// Lets go of every client but this one.
     pub fn only(&self, number: u64) {
-        self.inside.lock().unwrap().clients.retain(|client| {
+        let mut inside = self.inside.lock().unwrap();
+        inside.alone = number;
+        inside.clients.retain(|client| {
             let stays = client.number == number;
             if !stays {
                 let _ = client.stream.shutdown(Shutdown::Both);
             }
             stays
         });
+    }
+
+    /// Whether what this client held was let go already, when a later one was to be alone.
+    pub fn replaced(&self, number: u64) -> bool {
+        number < self.inside.lock().unwrap().alone
     }
 }
 
@@ -136,6 +145,7 @@ mod tests {
         let (_, old) = clients.join(theirs);
         let (number, new) = clients.join(ours);
         clients.only(number);
+        assert!(clients.replaced(number - 1) && !clients.replaced(number));
         clients.send(true, vec![1]);
         assert!(old.recv().is_err());
         assert_eq!(new.recv().unwrap()[0], 1);

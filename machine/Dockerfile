@@ -7,9 +7,9 @@ RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chocolate-doom freedoom libstdc++6 procps xvfb \
+ && apt-get install -y --no-install-recommends dsda-doom freedoom libstdc++6 procps xvfb \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=screen /screen/target/release/parallax-screen /usr/local/bin/
-COPY machine/start /usr/local/bin/start
+COPY machine/start machine/doom /usr/local/bin/
 ENV SIZE=640x480
-CMD ["/usr/local/bin/start", "/usr/games/chocolate-doom", "-iwad", "/usr/share/games/doom/freedoom1.wad", "-window", "-geometry", "640x480", "-nograbmouse"]
+CMD ["/usr/local/bin/start", "/usr/local/bin/doom"]

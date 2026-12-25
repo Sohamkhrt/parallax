@@ -18,7 +18,7 @@ One video is encoded per machine, whatever the number of viewers. A viewer that 
 
 ## Try it without virtax
 
-Needs Rust, Node 22.18 or later, Xvfb, chocolate-doom and freedoom.
+Needs Rust, Node 22.18 or later, Xvfb, dsda-doom and freedoom.
 
 ```sh
 (cd screen && cargo build --release)
@@ -38,4 +38,4 @@ cd stage && npm ci && VIRTAX_API=... VIRTAX_API_KEY=... IMAGE=<registry>/paralla
 
 `cargo test` in `screen/`, `npm test` and `npm run check` in `stage/`.
 
-Settings of the stage: `PORT`, `MOST_COPIES`, `COPY_SECONDS`, `IDLE_SECONDS`, `PROGRAM`, `SIZE`, `SCREEN`. Settings of the screen program: `SCREEN_LISTEN`, `SCREEN_FPS`, `SCREEN_BITRATE`.
+Settings of the stage: `PORT`, `MOST_COPIES`, `COPY_SECONDS`, `IDLE_SECONDS`, `HANDOVER_KEYSYM`, `PROGRAM`, `SIZE`, `SCREEN`. Settings of the screen program: `SCREEN_LISTEN`, `SCREEN_FPS`, `SCREEN_BITRATE`.
