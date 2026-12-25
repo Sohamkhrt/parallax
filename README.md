@@ -8,7 +8,7 @@ A livestream where any viewer can grab the controller. One click gives them thei
 
 | Part | What it does |
 | --- | --- |
-| `screen/` | Rust. Runs inside every machine: reads the X display, encodes H.264, and types what the player types. Told with SIGUSR1 that its machine is a copy, it lets go of the connections and keys it was copied with. |
+| `screen/` | Rust. Runs inside every machine: reads the X display, encodes H.264, and types what the player types. The first client of a copy tells it so, and it lets go of the connections and keys it was copied with. |
 | `stage/src/` | TypeScript on Node. The relay (`feed.ts`), the copies and their time limits (`stage.ts`), and the web server. `machines.ts` is all it asks of the platform under it. |
 | `stage/src/moments.ts` | Decides when to capture. A machine's memory can have 64 layers and each capture adds one that cannot be merged while a copy of it is there, so clicks share captures, and share more as layers run out. |
 | `machine/` | The image of the machine: a display, Doom and the screen program. It has no network. |

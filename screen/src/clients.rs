@@ -1,7 +1,6 @@
 //! The relays connected now, each with a queue of its own so that a slow one never holds up the encoder.
 
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -11,6 +10,7 @@ use std::time::Duration;
 const WAITING: usize = 70;
 
 struct Client {
+    number: u64,
     stream: TcpStream,
     queue: SyncSender<Arc<Vec<u8>>>,
     /// Whether it has had a frame that a decoder can start from.
@@ -19,29 +19,28 @@ struct Client {
 
 #[derive(Default)]
 struct Inside {
+    came: u64,
     clients: Vec<Client>,
     keyframe: bool,
 }
 
 #[derive(Default)]
 pub struct Clients {
-    /// Set from a signal handler: this machine has just started as a copy of another.
-    pub copied: AtomicBool,
     inside: Mutex<Inside>,
     came: Condvar,
 }
 
 impl Clients {
-    /// Takes in a client, and answers the queue of what to send it.
-    pub fn join(&self, stream: TcpStream) -> Receiver<Arc<Vec<u8>>> {
+    /// Takes in a client, and answers its number and the queue of what to send it.
+    pub fn join(&self, stream: TcpStream) -> (u64, Receiver<Arc<Vec<u8>>>) {
         let (queue, waiting) = sync_channel(WAITING);
         let mut inside = self.inside.lock().unwrap();
-        // This client came to the copy, so it may not be let go with those that the copy was made with.
-        self.let_go(&mut inside);
-        inside.clients.push(Client { stream, queue, started: false });
+        inside.came += 1;
+        let number = inside.came;
+        inside.clients.push(Client { number, stream, queue, started: false });
         inside.keyframe = true;
         self.came.notify_all();
-        waiting
+        (number, waiting)
     }
 
     /// Waits until somebody is there to watch.
@@ -82,19 +81,15 @@ impl Clients {
         });
     }
 
-    /// In a copy of the machine, lets go of the clients it was copied with, whose connections lead nowhere.
-    pub fn settle(&self) {
-        self.let_go(&mut self.inside.lock().unwrap());
-    }
-
-    fn let_go(&self, inside: &mut Inside) {
-        if !self.copied.swap(false, Ordering::Relaxed) {
-            return;
-        }
-        for client in inside.clients.drain(..) {
-            let _ = client.stream.shutdown(Shutdown::Both);
-        }
-        inside.keyframe = true;
+    /// Lets go of every client but this one.
+    pub fn only(&self, number: u64) {
+        self.inside.lock().unwrap().clients.retain(|client| {
+            let stays = client.number == number;
+            if !stays {
+                let _ = client.stream.shutdown(Shutdown::Both);
+            }
+            stays
+        });
     }
 }
 
@@ -113,7 +108,7 @@ mod tests {
     fn a_client_starts_at_a_keyframe() {
         let clients = Clients::default();
         let (ours, _theirs) = pair();
-        let queue = clients.join(ours);
+        let (_, queue) = clients.join(ours);
         assert!(clients.keyframe_asked());
         assert!(!clients.keyframe_asked());
         clients.send(false, vec![1]);
@@ -126,7 +121,7 @@ mod tests {
     fn a_client_too_far_behind_is_let_go_and_the_others_stay() {
         let clients = Clients::default();
         let ((slow, _a), (quick, _b)) = (pair(), pair());
-        let (_slow, quick) = (clients.join(slow), clients.join(quick));
+        let ((_, _slow), (_, quick)) = (clients.join(slow), clients.join(quick));
         for _ in 0..=WAITING {
             clients.send(true, vec![0]);
             quick.recv().unwrap();
@@ -135,14 +130,12 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_lets_go_of_whom_it_was_made_with_and_keeps_whoever_came_to_it() {
+    fn a_client_that_is_to_be_alone_is_the_only_one_to_stay() {
         let clients = Clients::default();
         let ((theirs, _a), (ours, _b)) = (pair(), pair());
-        let old = clients.join(theirs);
-        clients.copied.store(true, Ordering::Relaxed);
-        let new = clients.join(ours);
-        clients.settle();
-        assert!(clients.keyframe_asked());
+        let (_, old) = clients.join(theirs);
+        let (number, new) = clients.join(ours);
+        clients.only(number);
         clients.send(true, vec![1]);
         assert!(old.recv().is_err());
         assert_eq!(new.recv().unwrap()[0], 1);

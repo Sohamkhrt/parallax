@@ -71,7 +71,7 @@ jobs:
           free -h; df -h /
       - name: Keep the pictures
         # On the branch "pictures", which holds only those of the last run.
-        if: always()
+        if: always() && inputs.jumps != '0'
         run: |
           cd "$RUNNER_TEMP/out"
           git init -q -b pictures

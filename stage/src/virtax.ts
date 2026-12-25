@@ -2,6 +2,7 @@ import { Duplex } from "node:stream";
 import { id, type Client, type Duplex as Tunnel, type OciMachine, type OciPoint } from "virtax";
 import type { MachineId, Machines } from "./machines.ts";
 import { Moments } from "./moments.ts";
+import { ALONE } from "./wire.ts";
 
 /** virtax allows 64 layers. The rest is for those the machine has without us, and for a merge that is still under way. */
 const LAYERS = 56;
@@ -67,9 +68,6 @@ export class VirtaxMachines implements Machines {
       }
       try {
         await this.#client.machine.until(made, "running", { signal: AbortSignal.timeout(10_000) });
-        // It still has the connections and the pressed keys of the machine it was copied from.
-        const told = await this.#client.machine.exec(made, ["pkill", "-USR1", "-x", "parallax-screen"]);
-        if (told.code !== 0) throw new Error(`the screen program of ${made.id} could not be told that it is a copy`);
       } catch (error) {
         await this.#gone(made.id).catch((left: unknown) => console.error(`machine ${made.id} was not removed:`, left));
         throw error;
@@ -83,7 +81,11 @@ export class VirtaxMachines implements Machines {
   }
 
   async connect(machine: MachineId): Promise<Duplex> {
-    return stream(await this.#client.machine.tunnel(id.machine(machine), SCREEN_PORT));
+    const screen = stream(await this.#client.machine.tunnel(id.machine(machine), SCREEN_PORT));
+    // A copy still has the connections and the pressed keys of the machine it was copied from. It is told so here
+    // because a command would have to start in the copy first, which takes longer than all the rest of a jump.
+    if (this.#release.has(machine)) screen.write(ALONE);
+    return screen;
   }
 
   async remove(machine: MachineId): Promise<void> {

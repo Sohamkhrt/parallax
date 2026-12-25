@@ -81,6 +81,16 @@ async function watch(machine: string, milliseconds: number, file?: string) {
   return { frames: seen.frames, kilobytes: Math.round(seen.bytes / 1024), first: Math.round(seen.first), screen: seen.screen };
 }
 
+async function firstPicture(machine: string): Promise<void> {
+  const from = performance.now();
+  const feed = new Feed(() => machines.connect(machine));
+  await new Promise<void>((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error("no picture in 15 s")), 15_000);
+    feed.watch({ waiting: 0, hello: () => {}, frame: () => (clearTimeout(late), resolve()), over: () => {} });
+  }).finally(() => feed.close());
+  (steps.picture ??= []).push(performance.now() - from);
+}
+
 const percentile = (values: number[], at: number) => Math.round([...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * at))]!);
 
 /** Ends the whole try when it hangs, with what the cluster says of everything in it. */
@@ -126,14 +136,16 @@ try {
   const there = [await machines.copy(source)];
   let made = 0;
   let refused: string | undefined;
-  for (const running of [1, 4, atOnce]) {
+  for (const running of jumps ? [1, 4, atOnce] : []) {
     while (there.length < running && !refused) there.push(await machines.copy(source));
     const took: number[] = [];
     for (const name in steps) steps[name] = [];
     for (let n = 0; n < Math.ceil(jumps / 3) && !refused; n++) {
       const from = performance.now();
       try {
-        there.push(await machines.copy(source));
+        const machine = await machines.copy(source);
+        there.push(machine);
+        await firstPicture(machine);
         took.push(performance.now() - from);
       } catch (error) {
         refused = `jump ${made + 1}: ${(error as Error).message}`;
@@ -142,7 +154,7 @@ try {
       made++;
       await machines.remove(there.splice(there.length > 2 ? 1 : -1, 1)[0]!);
     }
-    if (took.length) say(`a jump in ms with ${running} copies running: median, 95%, longest`, [0.5, 0.95, 1].map((at) => percentile(took, at)));
+    if (took.length) say(`from click to picture in ms with ${running} copies running: median, 95%, longest`, [0.5, 0.95, 1].map((at) => percentile(took, at)));
     say("  its steps, median", Object.fromEntries(Object.entries(steps).map(([name, each]) => [name, each.length ? percentile(each, 0.5) : null])));
     const seen = await Promise.all(there.map((machine) => watch(machine, 5000)));
     say(`  ${there.length} copies watched at once, frames in 5 s`, seen.map(({ frames }) => frames));
@@ -151,7 +163,8 @@ try {
   check(`${made} jumps with one copy held throughout${refused ? ` (${refused})` : ""}`, !refused);
   for (const machine of there.splice(1)) await machines.remove(machine);
 
-  // Without the budget: captures one after another, while a copy holds the layers of the first.
+  // Without the budget: captures one after another, while a copy holds the layers of the first. With 0 jumps the
+  // machine has few layers before this, so that what is counted is the limit.
   const each: number[] = [];
   let ended = "no end within 80";
   const free = async () => Math.round(Number(await statfs("/").then(({ bavail, bsize }) => bavail * bsize)) / 2 ** 30);

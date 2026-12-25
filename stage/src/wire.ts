@@ -63,3 +63,5 @@ export function packed(message: Buffer): Buffer {
 }
 
 export const KEYFRAME = packed(Buffer.from([19]));
+/** Lets go of every other client of the machine, and of the keys they hold. */
+export const ALONE = packed(Buffer.from([21]));

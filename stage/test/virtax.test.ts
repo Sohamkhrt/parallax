@@ -2,35 +2,32 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test, type TestContext } from "node:test";
 import { connect } from "virtax";
-import { control, type FakeExec } from "virtax/testing";
+import { control } from "virtax/testing";
 import { stream, VirtaxMachines } from "../src/virtax.ts";
+import { ALONE } from "../src/wire.ts";
 
 const options = { image: "parallax.example/doom:1", name: "test", cpus: 1, memory: 512 * 1024 * 1024, lasts: 60_000 };
 
-async function setup(t: TestContext, code = 0) {
-  const ran: FakeExec[] = [];
-  const fake = await control({
-    exec: (exec) => {
-      ran.push(exec);
-      return { code };
-    },
-  });
+async function setup(t: TestContext) {
+  const fake = await control();
   t.after(() => fake.close());
-  const open = async () => new VirtaxMachines(await connect({ endpoint: "api.virtax.example", apiKey: "key" }), options);
+  const sign = () => connect({ endpoint: "api.virtax.example", apiKey: "key" });
+  const open = async () => new VirtaxMachines(await sign(), options);
   const { machines, points, disks } = fake.state as Record<string, Map<string, Record<string, any>>>;
-  return { machines: await open(), open, ran, there: { machines: machines!, points: points!, disks: disks! } };
+  return { machines: await open(), open, sign, there: { machines: machines!, points: points!, disks: disks! } };
 }
 
-test("a copy carries on from a point, has no network, and is told what it is", async (t) => {
-  const { machines, ran, there } = await setup(t);
+test("a copy carries on from a point, has no network, and is told over its first connection that it is alone", async (t) => {
+  const { machines, there } = await setup(t);
   const source = await machines.stream();
-  ran.length = 0;
   const copy = await machines.copy(source);
   assert.equal(there.machines.size, 2);
   for (const machine of there.machines.values()) assert.deepEqual(machine.shape.devices.map((device: object) => Object.keys(device).filter((key) => key === "net")), [[]]);
-  assert.equal(ran.length, 1);
-  assert.ok(copy.endsWith(ran[0]!.machine.replace(/^mch_/, "")));
-  assert.deepEqual(ran[0]!.command, ["pkill", "-USR1", "-x", "parallax-screen"]);
+  // The fake machine says back what it hears.
+  const tunnel = await machines.connect(copy);
+  const [heard] = await once(tunnel, "data");
+  assert.deepEqual(heard, ALONE);
+  tunnel.destroy();
   await machines.close();
 });
 
@@ -47,9 +44,13 @@ test("players who jump together share a capture, and nothing is left at the end"
   assert.deepEqual([there.machines.size, there.points.size, there.disks.size], [0, 0, 0]);
 });
 
-test("a copy that cannot be told what it is, is removed", async (t) => {
-  const { machines, there } = await setup(t, 1);
-  await assert.rejects(machines.stream(), /could not be told/);
+test("a copy that does not start is removed", async (t) => {
+  const { sign, there } = await setup(t);
+  const client = await sign();
+  const machines = new VirtaxMachines(client, options);
+  const source = await machines.stream();
+  Object.defineProperty(client.machine, "until", { value: async () => Promise.reject(new Error("it does not start")) });
+  await assert.rejects(machines.copy(source), /it does not start/);
   assert.equal(there.machines.size, 1);
   await machines.close();
 });

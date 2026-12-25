@@ -23,6 +23,8 @@ pub enum Ask {
     Keyframe,
     /// Let go of everything that is held.
     Release,
+    /// Let go of every other client. The first a copy of the machine is asked: the others are those it was copied with.
+    Alone,
 }
 
 /// Reads one ask; `None` when the peer closed the connection between messages.
@@ -44,6 +46,7 @@ pub fn read_ask(from: &mut impl Read) -> io::Result<Option<Ask>> {
         [18, down, button] => Ok(Some(Ask::Button { down: down != 0, button })),
         [19] => Ok(Some(Ask::Keyframe)),
         [20] => Ok(Some(Ask::Release)),
+        [21] => Ok(Some(Ask::Alone)),
         _ => Err(io::Error::new(io::ErrorKind::InvalidData, format!("an unknown message of kind {}", message[0]))),
     }
 }
@@ -82,6 +85,7 @@ mod tests {
         assert_eq!(asked(18, &[0, 3]).unwrap(), Some(Ask::Button { down: false, button: 3 }));
         assert_eq!(asked(19, &[]).unwrap(), Some(Ask::Keyframe));
         assert_eq!(asked(20, &[]).unwrap(), Some(Ask::Release));
+        assert_eq!(asked(21, &[]).unwrap(), Some(Ask::Alone));
     }
 
     #[test]

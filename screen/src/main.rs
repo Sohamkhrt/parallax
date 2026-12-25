@@ -1,15 +1,14 @@
 //! Runs inside every machine: sends its screen as H.264 to whoever connects, and takes their keys and pointer.
 //!
-//! It is copied with the machine it runs in, encoder and all. A copy is told so with SIGUSR1: it lets go of the
-//! connections and the keys it was copied with, and its next picture is one that a new viewer can start from.
+//! It is copied with the machine it runs in, encoder and all. The first client of a copy says that it is alone, which
+//! lets go of the connections and the keys that the copy was made with.
 
 mod clients;
 mod display;
 mod wire;
 
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -20,15 +19,6 @@ use openh264::{OpenH264API, Timestamp};
 use clients::Clients;
 use display::{Input, Pixels};
 use wire::Ask;
-
-static CLIENTS: OnceLock<Clients> = OnceLock::new();
-
-/// On SIGUSR1: this machine has just started as a copy of another.
-extern "C" fn copied(_: libc::c_int) {
-    if let Some(clients) = CLIENTS.get() {
-        clients.copied.store(true, Ordering::Relaxed);
-    }
-}
 
 fn setting<T: std::str::FromStr>(name: &str, otherwise: T) -> Result<T> {
     match std::env::var(name) {
@@ -43,23 +33,19 @@ fn main() -> Result<()> {
     let bits: u32 = setting("SCREEN_BITRATE", 2_500_000)?;
     anyhow::ensure!((1..=120).contains(&rate), "SCREEN_FPS is from 1 to 120");
 
-    let handler: extern "C" fn(libc::c_int) = copied;
-    let clients = CLIENTS.get_or_init(Clients::default);
-    // SAFETY: the handler only reads a cell that is set by now, and stores to an atomic.
-    unsafe { libc::signal(libc::SIGUSR1, handler as libc::sighandler_t) };
-
     let mut pixels = Pixels::open()?;
     let input = Arc::new(Mutex::new(Input::open()?));
+    let clients = Arc::new(Clients::default());
 
     let hello = serde_json::json!({ "width": pixels.width, "height": pixels.height, "fps": rate }).to_string();
     let hello = wire::message(wire::HELLO, &[hello.as_bytes()]);
     let listener = TcpListener::bind(&listen).with_context(|| format!("listening on {listen}"))?;
     eprintln!("screen: {}x{} at {rate} frames a second on {listen}", pixels.width, pixels.height);
     std::thread::spawn({
-        let input = input.clone();
+        let (input, clients) = (input.clone(), clients.clone());
         move || {
             for stream in listener.incoming() {
-                if let Err(error) = stream.map_err(Into::into).and_then(|stream| serve(stream, &hello, &input, clients)) {
+                if let Err(error) = stream.map_err(Into::into).and_then(|stream| serve(stream, &hello, &input, &clients)) {
                     eprintln!("screen: a client was not taken in: {error:#}");
                 }
             }
@@ -85,7 +71,6 @@ fn main() -> Result<()> {
     let mut next = start;
 
     loop {
-        clients.settle();
         if clients.none() {
             clients.wait();
             next = Instant::now();
@@ -120,13 +105,13 @@ fn main() -> Result<()> {
 }
 
 /// Takes in one client: a thread that sends it what is queued, and one that reads what it asks.
-fn serve(stream: TcpStream, hello: &[u8], input: &Arc<Mutex<Input>>, clients: &'static Clients) -> Result<()> {
+fn serve(stream: TcpStream, hello: &[u8], input: &Arc<Mutex<Input>>, clients: &Arc<Clients>) -> Result<()> {
     stream.set_nodelay(true)?;
     let (mut reads, mut writes) = (stream.try_clone()?, stream.try_clone()?);
     // A client that takes nothing in this long is gone. Without it a copy would wait on connections that were never its.
     writes.set_write_timeout(Some(Duration::from_secs(5)))?;
     wire::send(&mut writes, hello)?;
-    let queue = clients.join(stream);
+    let (number, queue) = clients.join(stream);
     std::thread::spawn(move || {
         while let Ok(frame) = queue.recv() {
             if wire::send(&mut writes, &frame).is_err() {
@@ -135,11 +120,12 @@ fn serve(stream: TcpStream, hello: &[u8], input: &Arc<Mutex<Input>>, clients: &'
             }
         }
     });
-    let input = input.clone();
+    let (input, clients) = (input.clone(), clients.clone());
     std::thread::spawn(move || {
         loop {
             match wire::read_ask(&mut reads) {
                 Ok(Some(Ask::Keyframe)) => clients.ask_keyframe(),
+                Ok(Some(Ask::Alone)) => clients.only(number),
                 Ok(Some(ask)) => {
                     if let Err(error) = input.lock().unwrap().take(ask) {
                         eprintln!("screen: input failed: {error:#}");

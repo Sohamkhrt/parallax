@@ -120,7 +120,7 @@ impl Input {
                     self.fake(BUTTON_RELEASE_EVENT, button, 0, 0)?;
                 }
             }
-            Ask::Keyframe => {}
+            Ask::Keyframe | Ask::Alone => {}
         }
         self.connection.flush()?;
         Ok(())
