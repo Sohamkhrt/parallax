@@ -15,6 +15,7 @@ Measured by `stage/try/` on GitHub's hosted runners, with two processors and a m
 | The same with 10 copies running | 2.3 s, and the video drops frames: the two processors are full |
 | Jumps in a row while one copy is held | 70, none refused |
 | Captures with one copy held and nothing done about it | 60, and the next never becomes ready |
+| 75 minutes with three players coming and going (machine of 256 MiB) | 559 jumps, none refused or without a picture; longest jump 2.6 s; the stream moved machines and never ended |
 
 The last line is why the stream changes machines. While anybody plays, virtax can merge next to nothing of the stream's memory, and each capture also keeps 64 MiB of the storage pool for as long as the stream's machine or a copy of it is there, even when nothing was written to the disk. A first version, which only spread its captures out, stopped working after 412 jumps in an hour. Now the stream moves to a new machine after 42 captures (`moments.ts`).
 
