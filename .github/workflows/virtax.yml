@@ -3,6 +3,10 @@ name: virtax
 on:
   workflow_dispatch:
     inputs:
+      try:
+        description: jump times the machines alone, play runs the whole site in a browser
+        type: choice
+        options: [jump, play]
       jumps:
         default: "70"
       copies:
@@ -50,7 +54,7 @@ jobs:
           . "$RUNNER_TEMP/api"
           echo "::add-mask::$VIRTAX_API_KEY"
           printf 'VIRTAX_API=%s\nVIRTAX_API_KEY=%s\n' "$VIRTAX_API" "$VIRTAX_API_KEY" >> "$GITHUB_ENV"
-      - name: Jump in
+      - name: Try it
         working-directory: stage
         env:
           IMAGE_USER: ${{ github.actor }}
@@ -61,7 +65,13 @@ jobs:
           DEADLINE_SECONDS: ${{ inputs.deadline }}
         run: |
           npm ci
-          node try/jump.ts "$JUMPS" "$COPIES"
+          if [ "${{ inputs.try }}" = play ]; then
+            npm run build
+            npm install --no-save playwright-core
+            node try/play.ts "$COPIES"
+          else
+            node try/jump.ts "$JUMPS" "$COPIES"
+          fi
       - name: What virtax said
         if: failure()
         run: |
