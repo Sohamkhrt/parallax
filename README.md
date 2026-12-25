@@ -16,7 +16,7 @@ Measured by `stage/try/` on GitHub's hosted runners, with two processors and a m
 | Jumps in a row while one copy is held | 70, none refused |
 | Captures with one copy held and nothing done about it | 60, and the next never becomes ready |
 
-| `stage/src/moments.ts` | Decides when to capture. Each capture leaves a layer under the machine's memory and one under its disk. virtax allows 64 in memory and merges none that a copy still has, so a machine is captured at most 56 times. Before that the stage moves the stream to a new machine, and whoever plays stays where they are. |
+The last line is why the stream changes machines. While anybody plays, virtax can merge next to nothing of the stream's memory, and each capture also keeps 64 MiB of the storage pool for as long as the stream's machine or a copy of it is there, even when nothing was written to the disk. A first version, which only spread its captures out, stopped working after 412 jumps in an hour. Now the stream moves to a new machine after 42 captures (`moments.ts`).
 
 A capture holds the stream's machine still, and everyone who watches sees that: 0.15 to 0.7 s for each jump over seven recorded runs, longer the busier the processors are. On the one kind of processor that had both sizes, a machine of 256 MiB stood still for less time than one of 512, so 256 is the default.
 
