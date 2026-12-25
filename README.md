@@ -18,7 +18,7 @@ Measured by `stage/try/` on GitHub's hosted runners, with two processors and a m
 
 The last line is why `moments.ts` exists.
 
-A capture holds the stream's machine still, and everyone who watches sees that: 0.15 to 0.7 s for each jump over five recorded runs, longer the busier the processors are. On the one kind of processor that had both sizes, a machine of 256 MiB stood still for less time than one of 512, so 256 is the default.
+A capture holds the stream's machine still, and everyone who watches sees that: 0.15 to 0.7 s for each jump over seven recorded runs, longer the busier the processors are. On the one kind of processor that had both sizes, a machine of 256 MiB stood still for less time than one of 512, so 256 is the default.
 
 ## Parts
 
